@@ -867,7 +867,8 @@ public class FileManagerModule extends HyVqModule {
                     ctx.getContentResolver(),
                     android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f);
             if (win <= 0f && trans <= 0f) animScale = 0f;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("refreshAnimScale", t);
         }
     }
 
@@ -1473,7 +1474,8 @@ public class FileManagerModule extends HyVqModule {
         // 光标移到末尾，方便直接追加/修改
         try {
             et.setSelection(et.getText().length());
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showPathCrumbs", t);
         }
 
         final android.app.Dialog dialog = UiKit.glassDialog(ctx, box);
@@ -1844,7 +1846,8 @@ public class FileManagerModule extends HyVqModule {
             refresh.postDelayed(() -> {
                 try {
                     refresh.setRefreshing(false);
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("buildPane", t);
                 }
             }, 400);
         });
@@ -3324,10 +3327,12 @@ public class FileManagerModule extends HyVqModule {
                         }
                     }
                     p.list.scrollToPosition(0);
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("resetListToTop", t);
                 }
             });
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("resetListToTop#2", t);
         }
     }
 
@@ -3931,7 +3936,8 @@ public class FileManagerModule extends HyVqModule {
                 existing = new HashSet<>();
                 try {
                     for (String[] c : SafStrategy.listChildren(ctx, dest)) existing.add(c[1]);
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("pasteClipboard", t);
                 }
             }
             for (String p : items) {
@@ -3996,7 +4002,8 @@ public class FileManagerModule extends HyVqModule {
             for (String p : toDelete) {
                 try {
                     SafStrategy.deleteDocument(ctx, p);
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("pasteClipboard#2", t);
                 }
             }
             final int fOk = ok;
@@ -4288,7 +4295,7 @@ public class FileManagerModule extends HyVqModule {
             }
             try {
                 blurTarget.setRenderEffect(RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP));
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) { com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showNavSidebar", t); } {}
         }
 
         // 显示叠加层：同外层 DrawerLayout 逻辑——先置初始状态（无闪烁帧）再显示，
@@ -5656,7 +5663,7 @@ public class FileManagerModule extends HyVqModule {
                         for (String k : new java.util.ArrayList<>(selected)) {
                             Runnable act = clearActions.get(k);
                             if (act != null) {
-                                try { act.run(); } catch (Throwable ignored) { }
+                                try { act.run(); } catch (Throwable t) { com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("buildStorageManager", t); } { }
                             }
                         }
                         selected.clear();
@@ -5731,7 +5738,7 @@ public class FileManagerModule extends HyVqModule {
                 "清理「" + title + "」",
                 "回收站与草稿清空后不可恢复，确定继续？",
                 () -> {
-                    try { onClear.run(); } catch (Throwable ignored) { }
+                    try { onClear.run(); } catch (Throwable t) { com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("addStorageItemSelectable", t); } { }
                     refreshStoragePage();
                 }));
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -6177,7 +6184,8 @@ public class FileManagerModule extends HyVqModule {
                     n += f.length();
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("updateApkSize", t);
         }
         return n;
     }
@@ -6912,7 +6920,8 @@ public class FileManagerModule extends HyVqModule {
             try {
                 String cl = conn.getHeaderField("Content-Length");
                 if (cl != null) totalTmp = Long.parseLong(cl.trim());
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("downloadOne", t);
             }
             final long total = totalTmp;
             in = conn.getInputStream();
@@ -6967,7 +6976,7 @@ public class FileManagerModule extends HyVqModule {
         progressDialog.setCancelable(false);
         progressDialog.show();
         downloadAndInstall(info, host, () -> {
-            try { UiKit.dismissWithAnim(progressDialog); } catch (Throwable ignored) { }
+            try { UiKit.dismissWithAnim(progressDialog); } catch (Throwable t) { com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("downloadAndInstall", t); } { }
         });
     }
 
@@ -7961,7 +7970,8 @@ public class FileManagerModule extends HyVqModule {
         if (Build.VERSION.SDK_INT >= 26) {
             try {
                 canInstall = ctx.getPackageManager().canRequestPackageInstalls();
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("buildPermissionManager", t);
             }
         }
         final boolean installOk = canInstall;
@@ -8038,7 +8048,8 @@ public class FileManagerModule extends HyVqModule {
         for (android.widget.PopupWindow p : new java.util.ArrayList<>(livePopups)) {
             try {
                 if (p != null && p.isShowing()) p.dismiss();
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("dismissAllPopups", t);
             }
         }
         livePopups.clear();
@@ -8293,7 +8304,8 @@ public class FileManagerModule extends HyVqModule {
                         UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorOutlineVariant)));
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("syncContentTransparency", t);
         }
     }
 
@@ -8730,7 +8742,8 @@ public class FileManagerModule extends HyVqModule {
                         UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorOutlineVariant)));
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("refreshBarSurfaces", t);
         }
     }
 
@@ -8751,7 +8764,8 @@ public class FileManagerModule extends HyVqModule {
                 View root = dw.getDecorView();
                 if (root != null) applyCardAlphaRecursive(root, 0);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("applyCardAlphaToOpenDialogs", t);
         }
     }
 
@@ -8852,7 +8866,8 @@ public class FileManagerModule extends HyVqModule {
                     hostActivity.startActivityForResult(pickImages, REQ_PICK_BG);
                     return;
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("launchImagePicker", t);
             }
         }
         // 没有系统 Photo Picker（或包名不同）：用 AndroidX PickVisualMedia，
@@ -8861,7 +8876,8 @@ public class FileManagerModule extends HyVqModule {
             try {
                 bgPickerLauncher.run();
                 return;
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("launchImagePicker#2", t);
             }
         }
         UiKit.toast(ctx, "图片选择器不可用，改用文件列表");
@@ -9882,7 +9898,7 @@ public class FileManagerModule extends HyVqModule {
                 public void run() {
                     android.app.Activity a = ref.get();
                     if (a != null && !a.isFinishing() && !a.isDestroyed()) {
-                        try { a.recreate(); } catch (Throwable ignored) { }
+                        try { a.recreate(); } catch (Throwable t) { com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("applyDpi", t); } { }
                     }
                 }
             }, 400);
@@ -9922,7 +9938,8 @@ public class FileManagerModule extends HyVqModule {
                     persistState();
                     try {
                         reloadAll();
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("buildFileSettings", t);
                     }
                     // 必须重建本页：addInfoRow 的状态文字与圆点是构建时写死的，
                     // 不重建的话点了以后界面还显示旧状态，看着像没生效。
@@ -10272,7 +10289,8 @@ public class FileManagerModule extends HyVqModule {
                     android.os.StatFs st2 = new android.os.StatFs("/data");
                     total = st2.getTotalBytes();
                     free = st2.getAvailableBytes();
-                } catch (Throwable ignored) {
+                } catch (Throwable tBar) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("buildStorageBar", tBar);
                 }
             }
             final long ft = total, ff = free;
@@ -10687,7 +10705,7 @@ public class FileManagerModule extends HyVqModule {
                             // 只判 c != navOverlay 会命中它，强转失败被 catch 吞掉，
                             // 表现为模糊永远清不掉。必须判 instanceof。
                             if (c != navOverlay && c instanceof ViewGroup) {
-                                try { ((ViewGroup) c).setRenderEffect(null); } catch (Throwable ignored) {}
+                                try { ((ViewGroup) c).setRenderEffect(null); } catch (Throwable t) { com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("closeNavSidebar", t); } {}
                                 break;
                             }
                         }
@@ -10945,7 +10963,8 @@ public class FileManagerModule extends HyVqModule {
                 Uri uri = Uri.parse(e.id);
                 int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
                 ctx.getContentResolver().releasePersistableUriPermission(uri, flags);
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("enableSwipeDelete", t);
             }
             rebuildNavContent();
         });
@@ -11142,7 +11161,8 @@ public class FileManagerModule extends HyVqModule {
                             c.close();
                         }
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("listGrantedMounts", t);
                 }
                 if (name == null || name.isEmpty()) {
                     // 回退：解码 docId 取末段（避免 %2F 编码乱码）
@@ -11968,7 +11988,14 @@ public class FileManagerModule extends HyVqModule {
                         }
                         throw t2;
                     } finally {
-                        if (bak != null) { try { bak.delete(); } catch (Throwable ignored) { } }
+                        if (bak != null) {
+                            try {
+                                bak.delete();
+                            } catch (Throwable tBak) {
+                                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet(
+                                        "saveEditorTab#清理备份", tBak);
+                            }
+                        }
                     }
                 }
                 final String rootErr = null;
@@ -12763,7 +12790,8 @@ public class FileManagerModule extends HyVqModule {
                 .setPositiveButton("跳转", (d, w) -> {
                     try {
                         gotoLine(Integer.parseInt(input.getText().toString().trim()));
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showGotoLineDialog", t);
                         UiKit.toast(ctx, "请输入有效行号");
                     }
                 })
@@ -12945,7 +12973,8 @@ public class FileManagerModule extends HyVqModule {
                 ((android.view.ViewGroup) parent).removeView(previewWebView);
             }
             previewWebView.destroy();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("destroyPreviewWebView", t);
         }
         previewWebView = null;
     }
@@ -13219,7 +13248,8 @@ public class FileManagerModule extends HyVqModule {
                 try {
                     e2.insert(cur, indent.toString());
                     et.setSelection(cur + indent.length());
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("attachAutoIndent", t);
                 }
                 selfEdit = false;
                 prev = e2.toString();
@@ -13912,7 +13942,8 @@ public class FileManagerModule extends HyVqModule {
                             //noinspection ResultOfMethodCallIgnored
                             destDir.delete();
                         }
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("tryUnzip", t);
                     }
                 }
             });
@@ -13935,7 +13966,8 @@ public class FileManagerModule extends HyVqModule {
                 if (!ctx.getPackageManager().canRequestPackageInstalls()) {
                     return "未授予「安装未知应用」权限，请到 设置 → 权限管理 中开启";
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("tryInstallApk", t);
             }
         }
         try {
@@ -14034,7 +14066,8 @@ public class FileManagerModule extends HyVqModule {
                             "打开失败", modeName + " / " + fileName + "\n" + reason));
                     UiKit.toast(ctx, "已复制");
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showOpenFailed", t);
             }
         }));
         btns.addView(textButton("系统应用打开", v -> {
@@ -14096,7 +14129,8 @@ public class FileManagerModule extends HyVqModule {
                                     probe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)) {
                         if (ri.activityInfo != null) canHandle.add(ri.activityInfo.packageName);
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("renderSystemOpeners", t);
                 }
             }
 
@@ -14107,6 +14141,7 @@ public class FileManagerModule extends HyVqModule {
                 allApps = ctx.getPackageManager().getInstalledApplications(
                         android.content.pm.PackageManager.GET_META_DATA);
             } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("列出已安装应用", t);
                 allApps = new java.util.ArrayList<>();
             }
             final java.util.List<android.content.pm.ApplicationInfo> ordered =
@@ -14119,7 +14154,8 @@ public class FileManagerModule extends HyVqModule {
                 Intent launch = null;
                 try {
                     launch = pm.getLaunchIntentForPackage(ai.packageName);
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("renderSystemOpeners#2", t);
                 }
                 boolean can = canHandle.contains(ai.packageName);
                 // ② 没有启动界面且也不声明能处理本类型 → 跳过
@@ -14129,7 +14165,8 @@ public class FileManagerModule extends HyVqModule {
                 try {
                     CharSequence cs = pm.getApplicationLabel(ai);
                     if (cs != null) label = cs.toString();
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("renderSystemOpeners#3", t);
                 }
                 if (label == null || label.trim().isEmpty()) continue;
                 ordered.add(ai);
@@ -14187,7 +14224,9 @@ public class FileManagerModule extends HyVqModule {
                 java.io.FileOutputStream fo = new java.io.FileOutputStream(df, false);
                 fo.write(dbg.toString().getBytes("UTF-8"));
                 fo.close();
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                // 「打开方式」的诊断日志写入失败不影响主流程，但要留痕
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("写入打开方式诊断日志", t);
             }
 
             if (ordered.isEmpty()) {
@@ -14236,7 +14275,8 @@ public class FileManagerModule extends HyVqModule {
                     }
                     if (icon == null) icon = ri.loadIcon(ctx.getPackageManager());
                     ic.setImageDrawable(icon);
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("renderSystemOpeners#4", t);
                 }
                 row.addView(ic);
 
@@ -14257,7 +14297,8 @@ public class FileManagerModule extends HyVqModule {
                         CharSequence cs = ri.loadLabel(ctx.getPackageManager());
                         if (cs != null) label = cs.toString();
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("renderSystemOpeners#5", t);
                 }
                 if (label.isEmpty()) label = ri.activityInfo.packageName;
                 t1.setText(label);
@@ -14321,7 +14362,8 @@ public class FileManagerModule extends HyVqModule {
                                         | Intent.FLAG_ACTIVITY_NEW_TASK);
                                 ctx.startActivity(i);
                                 return;
-                            } catch (Throwable ignored) {
+                            } catch (Throwable t) {
+                                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("renderSystemOpeners#6", t);
                             }
                         }
                     }
@@ -14558,7 +14600,8 @@ public class FileManagerModule extends HyVqModule {
                 if (audioPlayer != null) {
                     try {
                         audioPlayer.seekTo(sb.getProgress());
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showAudioPlayerDialog", t);
                     }
                 }
             }
@@ -14668,7 +14711,8 @@ public class FileManagerModule extends HyVqModule {
                     audioPlayer.play();
                     btnPlay.setImageResource(R.drawable.ic_pause);
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showAudioPlayerDialog#2", t);
             }
         });
         btnPrev.setOnClickListener(v -> {
@@ -14756,7 +14800,8 @@ public class FileManagerModule extends HyVqModule {
                     // 图标随播放状态切换（不使用中文文字）
                     btnPlay.setImageResource(audioPlayer.isPlaying()
                             ? R.drawable.ic_pause : R.drawable.ic_play);
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("startAudioTicker", t);
                 }
                 audioTicker.postDelayed(this, 500);
             }
@@ -14914,7 +14959,8 @@ public class FileManagerModule extends HyVqModule {
             try {
                 showApkInfoThenInstall(new File(pathOrUri), name);
                 return;
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("installApkByName", t);
                 // 解析失败则退回直接安装，不阻断流程
             }
         }
@@ -15109,7 +15155,8 @@ public class FileManagerModule extends HyVqModule {
             android.content.pm.PackageInfo cur = pm.getPackageInfo(pi.packageName, 0);
             installed = true;
             installedVc = cur.versionCode;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showApkInfoThenInstall", t);
         }
 
         LinearLayout box = new LinearLayout(ctx);
@@ -15168,7 +15215,8 @@ public class FileManagerModule extends HyVqModule {
                         c.close();
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("openSafFile", t);
             }
             if (mime == null || mime.isEmpty()) {
                 mime = FileTypes.mimeOf(FileTypes.extOf(e.name));
@@ -15230,7 +15278,8 @@ public class FileManagerModule extends HyVqModule {
                     persistState();
                     try {
                         reloadAll();
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showMoreMenu", t);
                     }
                     UiKit.toast(ctx, showHidden ? "已显示隐藏文件" : "已隐藏 . 开头文件");
                 });
@@ -15370,7 +15419,8 @@ public class FileManagerModule extends HyVqModule {
             }
             ((android.app.Activity) hostActivity).requestPermissions(
                     new String[]{"android.permission.POST_NOTIFICATIONS"}, 0x2003);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("ensureNotificationPermission", t);
         }
     }
 
@@ -15966,7 +16016,8 @@ public class FileManagerModule extends HyVqModule {
                             if (src.isDirectory()) deleteTree(src);
                             else //noinspection ResultOfMethodCallIgnored
                                 src.delete();
-                        } catch (Throwable ignored) {
+                        } catch (Throwable t) {
+                            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("doCompress", t);
                         }
                     }
                     reloadAll();
@@ -16168,7 +16219,8 @@ public class FileManagerModule extends HyVqModule {
             if (src.isDirectory()) deleteTree(src);
             else //noinspection ResultOfMethodCallIgnored
                 src.delete();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("deleteSourceQuietly", t);
         }
     }
 
@@ -16228,7 +16280,8 @@ public class FileManagerModule extends HyVqModule {
                             //noinspection ResultOfMethodCallIgnored
                             outDir.delete();
                         }
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("extractZip", t);
                     }
                 }
             });
@@ -16999,7 +17052,8 @@ public class FileManagerModule extends HyVqModule {
                 out.put(name, (flags & 1) != 0);
                 raf.seek(raf.getFilePointer() + extraLen + commentLen);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("readZipEncryptionMap", t);
             // 解析失败则返回已解析部分；调用方按「未加密」兜底
         } finally {
             if (raf != null) {
@@ -17136,7 +17190,8 @@ public class FileManagerModule extends HyVqModule {
             try (java.io.FileOutputStream fos = new java.io.FileOutputStream(meta)) {
                 fos.write(originalPath.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("writeTrashMeta", t);
         }
     }
 
@@ -17147,7 +17202,8 @@ public class FileManagerModule extends HyVqModule {
                     entry.getName() + TRASH_META_SUFFIX);
             if (meta.exists()) //noinspection ResultOfMethodCallIgnored
                 meta.delete();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("deleteTrashMeta", t);
         }
     }
 
@@ -17224,7 +17280,8 @@ public class FileManagerModule extends HyVqModule {
                 } catch (Throwable copyErr) {
                     try {
                         deleteTree(dest);
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("moveToTrash", t);
                     }
                     throw copyErr;
                 }
@@ -17298,7 +17355,8 @@ public class FileManagerModule extends HyVqModule {
                     deleteTree(f);
                 }
                 ok = true;
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("restoreFromTrash", t);
             }
             final boolean fOk = ok;
             final String fDest = destPath;
@@ -17369,7 +17427,8 @@ public class FileManagerModule extends HyVqModule {
                                 child.isDirectory() ? "📁" : "📄"});
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showStorageAnalysis", t);
             }
             // 按大小降序
             results.sort((a, b) -> Long.compare(parseSize(b[1]), parseSize(a[1])));
@@ -17808,7 +17867,8 @@ public class FileManagerModule extends HyVqModule {
                 }
                 ctl.setAppearanceLightStatusBars(lightBars);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("applyStatusBarAlpha", t);
         }
     }
 
@@ -17834,7 +17894,8 @@ public class FileManagerModule extends HyVqModule {
                     }
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("statusBarHeight", t);
         }
         // ② 回退资源值。⚠️ 这个值在 ColorOS / 挖孔屏上经常偏小
         //    （Android 框架默认 24dp，而实际状态栏可能是 47dp），
@@ -17849,7 +17910,8 @@ public class FileManagerModule extends HyVqModule {
                         + " (unreliable on ColorOS)");
                 return h;
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("statusBarHeight#2", t);
         }
         int h = dp(24);
         android.util.Log.w("HYInset", "statusBar fallback dp(24) = " + h);
@@ -17877,7 +17939,8 @@ public class FileManagerModule extends HyVqModule {
                         bodyRef.getPaddingRight(), bodyRef.getPaddingBottom());
                 android.util.Log.i("HYInset", "body paddingTop -> " + (baseTop + sb));
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("applyStatusBarInset", t);
         }
     }
 
@@ -17908,7 +17971,8 @@ public class FileManagerModule extends HyVqModule {
             } else if (visible == opBar) {
                 reserve = dp(110);   // opBar 还没布局：按典型高度估
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("updateListBottomReserve", t);
         }
         final int r = reserve;
         for (Pane pp : panes) {
