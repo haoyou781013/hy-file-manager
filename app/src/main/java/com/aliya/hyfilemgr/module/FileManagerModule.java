@@ -794,7 +794,9 @@ public class FileManagerModule extends HyVqModule {
         // 应对「用户一直待在包里就直接杀 App」的场景。
         try {
             com.aliya.hyfilemgr.archive.ZipCache.clearAll(ctx);
-        } catch (Throwable ignored) { }
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallow("退出时清理 ZIP 缓存", t);
+        }
         if (activeInstance == this) activeInstance = null;
         // 释放 Activity 强引用：否则旋转/重建后旧 Activity 被钉住，
         // 整个 View 树泄漏，且延时回调会对已销毁 Activity 调 recreate
@@ -1122,7 +1124,10 @@ public class FileManagerModule extends HyVqModule {
                 try {
                     fmPrefs().edit().putLong(PREF_LAST_TRASH_PURGE,
                             System.currentTimeMillis()).apply();
-                } catch (Throwable ignored) { }
+                } catch (Throwable t) {
+                    // 记不下来只是下次多清一次，不影响正确性
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("记录回收站清理时间", t);
+                }
                 if (removed > 0) {
                     android.util.Log.i("HYTrash", "启动清扫删除 " + removed + " 个过期项");
                 }
@@ -2968,7 +2973,9 @@ public class FileManagerModule extends HyVqModule {
                 if (p == null) continue;
                 try {
                     if (p.dirCache != null) p.dirCache.clear();
-                } catch (Throwable ignored) { }
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("清空目录缓存", t);
+                }
             }
             for (Pane p : panes) {
                 if (p == null) continue;
@@ -5225,33 +5232,130 @@ public class FileManagerModule extends HyVqModule {
     /** 毫秒 → "3 秒" / "1.5 秒" / "2 分钟" */
     /** 倍速文案：2.0 → "2×" */
     /** 在当前值的下一个档位循环 */
+    /** 循环切到下一档画质 */
+    private static com.aliya.hyfilemgr.viewer.ViewerSettings.Quality nextQuality(
+            com.aliya.hyfilemgr.viewer.ViewerSettings.Quality cur) {
+        com.aliya.hyfilemgr.viewer.ViewerSettings.Quality[] all =
+                com.aliya.hyfilemgr.viewer.ViewerSettings.Quality.values();
+        for (int i = 0; i < all.length; i++) {
+            if (all[i] == cur) return all[(i + 1) % all.length];
+        }
+        return all[0];
+    }
+
+    /** 循环切到下一级日志等级 */
+    private static com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel nextLogLevel(
+            com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel cur) {
+        com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel[] all =
+                com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel.values();
+        for (int i = 0; i < all.length; i++) {
+            if (all[i] == cur) return all[(i + 1) % all.length];
+        }
+        return all[0];
+    }
+
     private View buildGallerySettings() {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(sectionHeaderInCard("图片查看器"));
+        final com.aliya.hyfilemgr.viewer.ViewerSettings.Snapshot vs =
+                com.aliya.hyfilemgr.viewer.ViewerSettings.load(ctx);
 
-        // ── 高清模式（默认开）──
-        addInfoRow(box, "高清模式",
-                hdDefaultOn ? "已开启 · 按近原图分辨率解码（更清晰，占内存）"
-                            : "已关闭 · 按屏幕尺寸采样（更省内存）",
-                hdDefaultOn, v -> {
-                    hdDefaultOn = !hdDefaultOn;
-                    savePrefBool(PREF_VIEWER_HD, hdDefaultOn);
-                    persistState();
-                    hideSettingsDialog();
-                    showInSettingsDialog("图片查看器", this::buildGallerySettings);
-                    UiKit.toast(ctx, hdDefaultOn ? "高清模式已开启" : "高清模式已关闭");
+        // ── 画质 ──
+        box.addView(sectionHeaderInCard("画质"));
+
+        // 查看画质：当前正在看的那张（画质优先，因为用户会放大看细节）
+        addInfoRow(box, "查看画质",
+                vs.viewQuality.label + " · " + vs.viewQuality.desc, true, v -> {
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.Quality next =
+                            nextQuality(vs.viewQuality);
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.saveViewQuality(ctx, next);
+                    rebuildSettingsContent(this::buildGallerySettings);
+                    UiKit.toast(ctx, "查看画质：" + next.label);
                 });
 
-        TextView hdTip = new TextView(ctx);
-        hdTip.setText("开启后大图更清晰，但解码更慢、内存占用更高。\n"
-                + "查看器中长按画面可临时切换，不影响此处的默认设置。");
-        hdTip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        hdTip.setTextColor(UiKit.color(ctx,
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
-        hdTip.setLineSpacing(dp(2), 1f);
-        hdTip.setPadding(dp(14), dp(2), dp(14), dp(10));
-        box.addView(hdTip);
+        TextView viewTip = settingsTipText();
+        viewTip.setText("正在查看的那张图按此档位解码。" + vs.viewQuality.desc
+                + "\n画质越高解码越慢、内存越大；超内存上限会自动降级并在日志中记录。");
+        addTipToGroup(viewTip);
+
+        // 预加载画质：左右相邻的两张（省内存优先，因为要占两份）
+        addInfoRow(box, "预加载画质",
+                vs.preloadQuality.label + " · " + vs.preloadQuality.desc, true, v -> {
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.Quality next =
+                            nextQuality(vs.preloadQuality);
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.savePreloadQuality(ctx, next);
+                    rebuildSettingsContent(this::buildGallerySettings);
+                    UiKit.toast(ctx, "预加载画质：" + next.label);
+                });
+
+        TextView preTip = settingsTipText();
+        preTip.setText("左右相邻的图按此档位预加载，翻页时秒切。"
+                + "\n邻图要占两份内存，建议比「查看画质」低一档。");
+        addTipToGroup(preTip);
+
+        // ── 加载策略 ──
+        box.addView(sectionHeaderInCard("加载策略"));
+
+        addInfoRow(box, "预加载相邻图片",
+                vs.preloadEnabled
+                        ? "已开启 · 左右各预加载 1 张，翻页秒切"
+                        : "已关闭 · 翻到才加载（省内存，可能短暂白屏）",
+                vs.preloadEnabled, v -> {
+                    boolean next = !vs.preloadEnabled;
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.savePreloadEnabled(ctx, next);
+                    rebuildSettingsContent(this::buildGallerySettings);
+                    UiKit.toast(ctx, next ? "已开启预加载" : "已关闭预加载");
+                });
+
+        addInfoRow(box, "内存上限",
+                vs.memoryLimitMb + " MB · 超出后自动降级画质", true, v -> {
+                    int[] opts = {512, 1024, 2048};
+                    int cur = vs.memoryLimitMb;
+                    int next = opts[0];
+                    for (int i = 0; i < opts.length; i++) {
+                        if (opts[i] == cur) {
+                            next = opts[(i + 1) % opts.length];
+                            break;
+                        }
+                    }
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.saveMemoryLimitMb(ctx, next);
+                    rebuildSettingsContent(this::buildGallerySettings);
+                    UiKit.toast(ctx, "内存上限：" + next + " MB");
+                });
+
+        TextView memTip = settingsTipText();
+        memTip.setText("解码前会估算「已用内存 + 这张图需要的内存」，"
+                + "超过上限就按 原图 → 高清 → 标准 → 低 逐级降级。"
+                + "\n48MP 照片的原图约需 192 MB，1 GB 上限下余量充足。");
+        addTipToGroup(memTip);
+
+        // ── 调试 ──
+        // 只在调试模式开启时显示（关于页版本号连点 7 次）
+        if (com.aliya.hyfilemgr.crash.DebugMode.isEnabled(ctx)) {
+            box.addView(sectionHeaderInCard("调试"));
+
+            addInfoRow(box, "日志等级",
+                    vs.logLevel.label + " · "
+                            + (vs.logLevel == com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel.OFF
+                            ? "不记录" : "记录该等级及以上的诊断信息"), true, v -> {
+                        com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel next =
+                                nextLogLevel(vs.logLevel);
+                        com.aliya.hyfilemgr.viewer.ViewerSettings.saveLogLevel(ctx, next);
+                        rebuildSettingsContent(this::buildGallerySettings);
+                        UiKit.toast(ctx, "日志等级：" + next.label);
+                    });
+
+            TextView logTip = settingsTipText();
+            logTip.setText("记录到 logcat 的 tag 为 HYViewer。"
+                    + "\n默认「警告」只记内存降级等异常；「调试」会记录每张图的"
+                    + "解码尺寸、采样率、预估内存与堆占用。");
+            addTipToGroup(logTip);
+
+            addInfoRow(box, "当前内存占用",
+                    (com.aliya.hyfilemgr.viewer.MemoryBudget.usedHeapBytes() / 1024 / 1024)
+                            + " MB / 上限 " + vs.memoryLimitMb + " MB",
+                    true, null);
+        }
 
         // ── 扫描路径 ──
         box.addView(sectionHeaderInCard("相册扫描路径"));
@@ -5326,8 +5430,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /** 高清模式默认值（持久化，默认开） */
-    private boolean hdDefaultOn = true;
-    private static final String PREF_VIEWER_HD = "viewer_hd_default";
 
     // ══════════ 存储管理 ══════════
 
@@ -5695,7 +5797,9 @@ public class FileManagerModule extends HyVqModule {
                     android.os.StatFs sf2 = new android.os.StatFs("/data");
                     total = sf2.getTotalBytes();
                     avail = sf2.getAvailableBytes();
-                } catch (Throwable ignored) { }
+                } catch (Throwable tData) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("读取 /data 存储统计", tData);
+                }
             }
 
             final long thumb = FileOps.dirSize(new File(ctx.getCacheDir(), "thumbs"));
@@ -5826,7 +5930,9 @@ public class FileManagerModule extends HyVqModule {
         if (d == null) return;
         try {
             if (d.isShowing()) d.dismiss();
-        } catch (Throwable ignored) { }
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("关闭弹窗（dismissQuiet）", t);
+        }
     }
 
     private android.app.Dialog showLoadingDialog(String message) {
@@ -5852,7 +5958,9 @@ public class FileManagerModule extends HyVqModule {
         d.setCanceledOnTouchOutside(false);
         try {
             d.show();
-        } catch (Throwable ignored) { }
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("显示加载框", t);
+        }
         return d;
     }
 
@@ -7147,7 +7255,9 @@ public class FileManagerModule extends HyVqModule {
                     // 刷新当前页，让「调试模式已开启」标注与下方入口同步出现/消失
                     rebuildSettingsContent(this::showAboutPageBody);
                 });
-        box.addView(verRow);
+        // 注意：addInfoRow 内部已经把 row 加进 host（settingsGroup 或 parent），
+        // 这里不能再 box.addView(verRow) —— 会抛
+        // IllegalStateException: The specified child already has a parent。
 
         // 调试模式开启后：暴露崩溃日志入口
         if (dmOn) {
@@ -11803,7 +11913,12 @@ public class FileManagerModule extends HyVqModule {
                     fos.write(bytes);
                     fos.flush();
                     // 强制落盘：否则 rename 后仍可能因突然断电丢掉临时文件内容
-                    try { fos.getFD().sync(); } catch (Throwable ignored) { }
+                    try {
+                        fos.getFD().sync();
+                    } catch (Throwable t) {
+                        // fsync 失败意味着断电可能丢数据，值得留痕
+                        com.aliya.hyfilemgr.diag.FsDiag.swallow("编辑器落盘 fsync", t);
+                    }
                 }
                 if (!tmp.renameTo(tab.file)) {
                     // rename 失败（跨分区 / 目标被占用）→ 降级为直接覆盖，
@@ -11817,7 +11932,12 @@ public class FileManagerModule extends HyVqModule {
                         copyFileRaw(tmp, tab.file);
                     } catch (Throwable t2) {
                         if (bak != null && bak.exists()) {
-                            try { copyFileRaw(bak, tab.file); } catch (Throwable ignored) { }
+                            try {
+                                copyFileRaw(bak, tab.file);
+                            } catch (Throwable t3) {
+                                // 回滚失败 = 用户原文件可能已损坏，必须留痕
+                                com.aliya.hyfilemgr.diag.FsDiag.swallow("编辑器保存失败后回滚备份", t3);
+                            }
                         }
                         throw t2;
                     } finally {
@@ -11848,7 +11968,11 @@ public class FileManagerModule extends HyVqModule {
                     if (onDone != null) onDone.run();
                 });
             } catch (Throwable t) {
-                if (tmp != null && tmp.exists()) { try { tmp.delete(); } catch (Throwable ignored) { } }
+                if (tmp != null && tmp.exists()) {
+                      try { tmp.delete(); } catch (Throwable t2) {
+                          com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("清理编辑器临时文件", t2);
+                      }
+                  }
                 handler.post(() -> UiKit.alert(ctx, "保存失败：" + t.getMessage()));
             }
         });
@@ -14448,7 +14572,9 @@ public class FileManagerModule extends HyVqModule {
                 try {
                     audioPlayer.stop();
                     audioPlayer.release();
-                } catch (Throwable ignored) { }
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("设置系统栏外观", t);
+                }
             }
             audioPlayer = p;
             p.addListener(new androidx.media3.common.Player.Listener() {
@@ -16675,7 +16801,9 @@ public class FileManagerModule extends HyVqModule {
                 if (!Exts.isImage(FileTypes.extOf(nm))) continue;
                 list.add(ArchivePaths.PREFIX_ZIP + zipPath + "/" + nm);
             }
-        } catch (Throwable ignored) { }
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("读取压缩包条目", t);
+        }
 
         String cur = ArchivePaths.PREFIX_ZIP + zipPath + "/" + currentInner;
         if (!list.contains(cur)) list.add(0, cur);
@@ -16729,7 +16857,9 @@ public class FileManagerModule extends HyVqModule {
                 if (isAudio ? !Exts.isAudio(nmExt) : !Exts.isVideo(nmExt)) continue;
                 list.add(ArchivePaths.PREFIX_ZIP + zipPath + "/" + nm);
             }
-        } catch (Throwable ignored) { }
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("读取压缩包条目", t);
+        }
 
         String cur = ArchivePaths.PREFIX_ZIP + zipPath + "/" + currentInner;
         if (!list.contains(cur)) list.add(0, cur);

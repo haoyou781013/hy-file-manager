@@ -22,6 +22,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.aliya.hyfilemgr.ui.UiKit;
+import com.aliya.hyfilemgr.viewer.MemoryBudget;
+import com.aliya.hyfilemgr.viewer.ViewerSettings;
 
 import java.io.File;
 import java.io.InputStream;
@@ -79,7 +81,12 @@ public class ImageViewerActivity extends Activity {
     private String currentUriStr;
 
     /** 高清模式（默认值从设置读） */
-    private boolean hdMode = true;
+    private static final String TAG_IV = "HYViewer";
+
+    /** 查看器设置快照（画质档位 / 预加载 / 内存上限 / 日志等级） */
+    private ViewerSettings.Snapshot settings = ViewerSettings.defaults();
+    /** 长按临时切换的查看画质；null 表示跟随设置 */
+    private ViewerSettings.Quality sessionViewQuality = null;
     /** onCreate 首次落位不播背景动画 */
     private boolean firstApply = true;
     /** 当前背景色（ArgbEvaluator 动画起点） */
@@ -107,13 +114,12 @@ public class ImageViewerActivity extends Activity {
         currentIsUri = isUri;
         currentUriStr = uriStr;
 
-        // 高清模式默认值从设置读（与模块共享同一个 SharedPreferences）
-        try {
-            hdMode = getSharedPreferences("hyvq_filemgr", MODE_PRIVATE)
-                    .getBoolean("viewer_hd_default", true);
-        } catch (Throwable ignored) {
-            hdMode = true;
-        }
+        // 读查看器设置（画质档位、预加载策略、内存上限、日志等级）
+        settings = ViewerSettings.load(this);
+        android.util.Log.i(TAG_IV, "设置加载: 查看=" + settings.viewQuality.label
+                + " 预加载=" + settings.preloadQuality.label
+                + " 上限=" + settings.memoryLimitMb + "MB"
+                + " 日志=" + settings.logLevel.label);
 
         // 同目录图集：模块传来的当前窗格列表。未传或只有一张 → 只有一项，不显示计数
         String[] list = getIntent().getStringArrayExtra(EXTRA_LIST);
@@ -172,17 +178,50 @@ public class ImageViewerActivity extends Activity {
                 currentUriStr = null;
                 updateTitleAndCounter(displayNameOf(p));
                 // 翻页后重置新页缩放，避免继承上一页的放大状态
-                View page = findPage(position);
-                if (page instanceof ImagePage) {
-                    ImagePage ip = (ImagePage) page;
-                    // 只解当前这张（相邻页不在 onBindViewHolder 里解码）
-                    ip.ensureLoaded();
-                    ip.resetZoom();
-                }
+                // 三级预加载：当前页原图，左右邻页高清，其余回收
+                scheduleLoad(position);
                 // 按钮可用性跟随当前路径：zip 虚拟路径不能删/设背景
                 refreshBottomButtons();
             }
         });
+    }
+
+    /**
+     * 三级预加载调度。
+     *
+     * <p>内存与体验的折中：</p>
+     * <ul>
+     *   <li><b>当前页</b>按「查看画质」解码（默认原图），保证放大不糊</li>
+     *   <li><b>左右邻页</b>按「预加载画质」解码（默认高清），翻页秒切</li>
+     *   <li><b>超出半径的页</b>不持有位图，交给 ViewPager2 的正常回收</li>
+     * </ul>
+     *
+     * <p>为什么邻页不用原图：48MP 照片原图 192MB，三张就 576MB。
+     * 邻页用户还没看到，加载原图是纯浪费。</p>
+     */
+    private void scheduleLoad(int position) {
+        // ① 当前页：查看画质
+        View cur = findPage(position);
+        if (cur instanceof ImagePage) {
+            ImagePage ip = (ImagePage) cur;
+            ip.ensureLoaded(settings.viewQuality, sessionViewQuality);
+            ip.resetZoom();
+        }
+
+        // ② 邻页：预加载画质（受设置开关控制）
+        if (settings.preloadEnabled) {
+            preloadNeighbor(position - 1);
+            preloadNeighbor(position + 1);
+        }
+    }
+
+    /** 预加载某一页到「预加载画质」；越界或已加载则跳过 */
+    private void preloadNeighbor(int position) {
+        if (position < 0 || position >= gallery.length) return;
+        View v = findPage(position);
+        if (v instanceof ImagePage) {
+            ((ImagePage) v).preload(settings.preloadQuality);
+        }
     }
 
     /** 底栏按钮可用性：zip 虚拟路径不能删除/设背景（无真实文件），但可分享 */
@@ -264,7 +303,8 @@ public class ImageViewerActivity extends Activity {
             // 真正的解码由 onPageSelected（当前页）和首屏初始化触发。
             ((ImagePage) holder.itemView).setPendingPath(gallery[position]);
             if (position == galleryIndex) {
-                ((ImagePage) holder.itemView).ensureLoaded();
+                ((ImagePage) holder.itemView).ensureLoaded(
+                        settings.viewQuality, sessionViewQuality);
             }
         }
 
@@ -294,6 +334,8 @@ public class ImageViewerActivity extends Activity {
         android.view.ScaleGestureDetector scaleDetector;
         GestureDetector gestureDetector;
         private String boundPath;
+        /** 本次解码用的画质 */
+        private ViewerSettings.Quality boundQuality;
         private boolean decoding;
         /** 解码序号：连续翻页时只认最后一次，防旧图晚到覆盖新图 */
         private int seq;
@@ -368,15 +410,42 @@ public class ImageViewerActivity extends Activity {
         }
 
         /** 当前页被选中/初始化时调用：真正解出这一张 */
-        void ensureLoaded() {
-            if (pendingPath != null && !pendingPath.equals(boundPath)) {
-                bind(pendingPath);
+        /**
+         * 确保当前页已按指定画质加载。
+         *
+         * <p>画质变化时也要重新解码 —— 用户可能在设置里把「查看画质」
+         * 从高清改成原图，此时不重载就看不到效果。</p>
+         *
+         * @param quality 设置里的查看画质
+         * @param override 会话覆盖（长按临时切换），非 null 时优先
+         */
+        void ensureLoaded(ViewerSettings.Quality quality, ViewerSettings.Quality override) {
+            ViewerSettings.Quality want = override != null ? override : quality;
+            boolean pathChanged = pendingPath != null && !pendingPath.equals(boundPath);
+            boolean qualityChanged = boundQuality != want;
+            if (pathChanged || qualityChanged) {
+                bind(pendingPath, want);
             }
         }
 
-        void bind(String path) {
-            if (path == null || path.equals(boundPath)) return;
+        /**
+         * 预加载：按指定画质解码邻页，但不影响「查看画质」的记录。
+         *
+         * <p>邻页用户还没看到，用低一档画质省内存；等真正翻过去时
+         * {@link #ensureLoaded} 会发现画质不匹配，按查看画质重新解码。</p>
+         */
+        void preload(ViewerSettings.Quality quality) {
+            if (pendingPath == null) return;
+            if (pendingPath.equals(boundPath) && boundQuality == quality) return;
+            bind(pendingPath, quality);
+        }
+
+        void bind(String path, ViewerSettings.Quality quality) {
+            if (path == null) return;
+            // 路径相同但画质不同 → 仍需重解（用户改了画质设置）
+            if (path.equals(boundPath) && quality == boundQuality) return;
             boundPath = path;
+            boundQuality = quality;
             decoding = true;
             final int mySeq = ++seq;
             iv.setImageDrawable(null);
@@ -422,12 +491,12 @@ public class ImageViewerActivity extends Activity {
                         });
                     } else {
                         // 不是动图 → 回到主线程走既有的静态解码路径
-                        post(() -> bindStatic(mySeq, path));
+                        post(() -> bindStatic(mySeq, path, quality));
                     }
                 }, "HyGifDecode").start();
                 return;
             }
-            bindStatic(mySeq, path);
+            bindStatic(mySeq, path, quality);
         }
 
         /**
@@ -436,12 +505,19 @@ public class ImageViewerActivity extends Activity {
          * <p>从 {@code bind()} 抽出，因为 GIF 分支现在完全异步：
          * 解不出动图时需要回到这条路径，内联写法无法复用。</p>
          */
-        private void bindStatic(final int mySeq, final String path) {
+        private void bindStatic(final int mySeq, final String path,
+                                final ViewerSettings.Quality quality) {
             new Thread(() -> {
                 Bitmap bmp = null;
                 try {
-                    bmp = decodeSampled(path, false);
-                } catch (Throwable ignored) { }
+                    bmp = decodeWithQuality(path, false, quality);
+                } catch (Throwable t) {
+                    // 旧实现是 catch (Throwable ignored) {}，解码失败悄无声息，
+                    // 排查时完全看不到原因。现在按日志等级记录，默认 WARN
+                    // 只记错误、不打日志噪音。
+                    log(ViewerSettings.LogLevel.ERROR,
+                            "解码失败 " + path + ": " + t);
+                }
                 final Bitmap fb = bmp;
                 post(() -> {
                     if (mySeq != seq) {
@@ -586,48 +662,24 @@ public class ImageViewerActivity extends Activity {
      * 临时行为不覆盖用户偏好。</p>
      */
     private void toggleHd() {
-        hdMode = !hdMode;
-        UiKit.toast(this, hdMode ? "高清模式：开" : "高清模式：关（省内存）");
+        // 长按循环切换查看画质（只影响本次会话，不回写设置）
+        ViewerSettings.Quality cur = currentViewQuality();
+        ViewerSettings.Quality[] all = ViewerSettings.Quality.values();
+        int next = (cur.ordinal() + 1) % all.length;
+        sessionViewQuality = all[next];
+        UiKit.toast(this, "查看画质：" + all[next].label);
         // 强制当前页重新解码
         if (adapter != null) {
             View page = findPage(galleryIndex);
             if (page instanceof ImagePage) {
                 ImagePage ip = (ImagePage) page;
                 ip.boundPath = null;
-                ip.bind(gallery[galleryIndex]);
+                ip.boundQuality = null;
+                ip.ensureLoaded(settings.viewQuality, sessionViewQuality);
             }
         }
     }
 
-    /**
-     * 高清模式采样：目标 2× 屏幕，再加像素数硬闸防 OOM。
-     *
-     * <p><b>旧实现的 OOM 路径（实测推算）</b>：判据是「原始边不超屏幕 4 倍就 sample=1」，
-     * 而 1080×2400 屏的 4 倍单边是 4320px —— 市面上绝大多数手机原图（4000×3000）
-     * 都落在 sample=1 区间，即 **48MB 单张**；5000 万像素（8160×6120）仍不触发降级，
-     * 直接 **200MB** → 必 OOM。而 {@code offscreenPageLimit=1} 常驻 3 页 = 峰值翻三倍。
-     * 且 hdMode 默认 true（{@link #KEY_HD_MODE} 默认值），用户默认就在风险路径上。</p>
-     *
-     * <p>改动：① 判据从 4× 收到 2×；② 上界从 8 放宽到 32（配合新判据才能真降下来）；
-     * ③ 增加 {@link #MAX_DECODE_PIXELS} 像素数硬闸 —— 单边判据无法拦住「两边都很大」
-     * 的方图，必须再卡一道总像素数。</p>
-     *
-     * <p>代价：超高清图的极限清晰度下降。用户放大到 100% 时可能看出差异，
-     * 但这比崩溃（或不崩但被系统杀进程）好——若将来需要「放大仍清晰」，
-     * 正确做法是引入 {@code BitmapRegionDecoder} 分块解码（本项目目前 0 处使用），
-     * 而不是把整图解码做大。</p>
-     */
-    private int calcHdSample(int w, int h) {
-        int reqW = getResources().getDisplayMetrics().widthPixels;
-        int reqH = getResources().getDisplayMetrics().heightPixels;
-        int sample = 1;
-        // ① 单边判据：高清也比屏幕 2 倍为止（旧为 4 倍）
-        while ((w / sample > reqW * 2 || h / sample > reqH * 2) && sample < 32) sample *= 2;
-        // ② 总像素硬闸：单边判据拦不住两边都大的方图。
-        //    4 字节/像素，16MP ≈ 64MB，留足余量给 3 页常驻与其它堆。
-        while ((long) (w / sample) * (h / sample) > MAX_DECODE_PIXELS && sample < 32) sample *= 2;
-        return Math.max(1, sample);
-    }
 
     /**
      * 单张位图的解码像素上限（ARGB_8888 下 16MP ≈ 64MB）。
@@ -638,23 +690,30 @@ public class ImageViewerActivity extends Activity {
      */
     private static final long MAX_DECODE_PIXELS = 16_000_000L;
 
-    /**
-     * 普通模式采样：按屏幕 2 倍，上界 16（超宽/超高图也能降下来）。
-     * 同样加像素数硬闸。
-     */
-    private int calcSample(int w, int h) {
-        int reqW = getResources().getDisplayMetrics().widthPixels;
-        int reqH = getResources().getDisplayMetrics().heightPixels;
-        int sample = 1;
-        // 用 || 而非 &&：超宽/超高图在 && 下 sample 恒为 1，会全尺寸解码
-        while ((w / sample > reqW * 2 || h / sample > reqH * 2) && sample < 16) sample *= 2;
-        // 总像素硬闸（与高清模式同一上限；普通模式已用 RGB_565，但 16MP×2B 仍需卡住极端值）
-        while ((long) (w / sample) * (h / sample) > MAX_DECODE_PIXELS && sample < 32) sample *= 2;
-        return Math.max(1, sample);
-    }
 
     /** 按目标尺寸采样解码，避免大图 OOM。zip:// 虚拟路径会先解出到缓存再读。 */
+    /** 当前应使用的查看画质（会话覆盖优先） */
+    private ViewerSettings.Quality currentViewQuality() {
+        return sessionViewQuality != null ? sessionViewQuality : settings.viewQuality;
+    }
+
+    /** 旧调用兼容：按「当前查看画质」解码 */
     private Bitmap decodeSampled(String src, boolean isUri) throws Exception {
+        return decodeWithQuality(src, isUri, currentViewQuality());
+    }
+
+    /**
+     * 按指定画质解码，带内存预算闸。
+     *
+     * <p>原实现只有一个布尔 {@code hdMode}，两档的采样规则几乎相同，
+     * 只有色深不同 —— 用户看不出「高清」到底高在哪。</p>
+     *
+     * <p>现在四档（原图 / 高清 / 标准 / 低）由
+     * {@link MemoryBudget#sampleSizeFor} 统一计算采样率，
+     * 并由 {@link MemoryBudget#resolveQuality} 在内存超预算时自动降级。</p>
+     */
+    private Bitmap decodeWithQuality(String src, boolean isUri, ViewerSettings.Quality wanted)
+            throws Exception {
         // zip 虚拟路径：先解出到 cacheDir/zipview（查看器页每次只解当前页）
         if (src != null && src.startsWith(ZIP_PREFIX)) {
             src = extractZipEntry(src);
@@ -670,16 +729,62 @@ public class ImageViewerActivity extends Activity {
         } else {
             BitmapFactory.decodeFile(src, o);
         }
-        o.inSampleSize = hdMode ? calcHdSample(o.outWidth, o.outHeight)
-                                : calcSample(o.outWidth, o.outHeight);
+        // ① 按期望画质算采样率
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int sample = MemoryBudget.sampleSizeFor(wanted, o.outWidth, o.outHeight,
+                screenW, screenH);
+
+        // ② 内存预算闸：超限则降级（原图 → 高清 → 标准 → 低）
+        long used = MemoryBudget.usedHeapBytes();
+        ViewerSettings.Quality actual = MemoryBudget.resolveQuality(
+                wanted, o.outWidth, o.outHeight, screenW, screenH,
+                used, settings.memoryLimitBytes());
+        if (actual != wanted) {
+            sample = MemoryBudget.sampleSizeFor(actual, o.outWidth, o.outHeight,
+                    screenW, screenH);
+            log(ViewerSettings.LogLevel.WARN,
+                    "内存不足降级: " + wanted.label + " → " + actual.label
+                            + "（已用 " + (used / 1024 / 1024) + "MB, 上限 "
+                            + settings.memoryLimitMb + "MB）");
+        }
+
+        o.inSampleSize = sample;
         o.inJustDecodeBounds = false;
-        o.inPreferredConfig = hdMode ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+        // RGB_565 只有 LOW 档用，其余都是 ARGB_8888
+        o.inPreferredConfig = actual == ViewerSettings.Quality.LOW
+                ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+
+        log(ViewerSettings.LogLevel.DEBUG,
+                "解码 " + o.outWidth + "x" + o.outHeight
+                        + " → sample=" + sample + " " + actual.label
+                        + " 预估 " + (MemoryBudget.estimateBytes(o.outWidth, o.outHeight,
+                        sample, actual) / 1024 / 1024) + "MB"
+                        + " 堆已用 " + (used / 1024 / 1024) + "MB");
+
         if (isUri) {
             try (InputStream in = getContentResolver().openInputStream(Uri.parse(src))) {
                 return BitmapFactory.decodeStream(in, null, o);
             }
         }
         return BitmapFactory.decodeFile(src, o);
+    }
+
+    /**
+     * 按设置里的日志等级记录。
+     *
+     * <p>只用于图片查看器的诊断信息（解码耗时、内存占用、降级事件）。
+     * 默认为 WARN，只在异常时输出；调到 INFO/DEBUG 才记常规信息。</p>
+     */
+    private void log(ViewerSettings.LogLevel level, String msg) {
+        if (!settings.logLevel.allows(level)) return;
+        switch (level) {
+            case ERROR: android.util.Log.e(TAG_IV, msg); break;
+            case WARN:  android.util.Log.w(TAG_IV, msg); break;
+            case INFO:  android.util.Log.i(TAG_IV, msg); break;
+            case DEBUG: android.util.Log.d(TAG_IV, msg); break;
+            default: break;
+        }
     }
 
     /** ZIP 虚拟路径前缀（与模块 PREFIX_ZIP 一致） */
