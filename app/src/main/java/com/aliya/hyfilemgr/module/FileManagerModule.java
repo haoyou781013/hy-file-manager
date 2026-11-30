@@ -141,6 +141,30 @@ public class FileManagerModule extends HyVqModule {
                     1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
                     new java.util.concurrent.LinkedBlockingQueue<Runnable>(TASK_QUEUE_MAX),
                     new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+
+    /**
+     * 只读任务队列：允许并发，最多 2 个线程。
+     *
+     * <p><b>为什么要单独一条队列</b>：{@link #TASK_QUEUE} 是单线程的，
+     * 因为写操作（粘贴/删除/解压/保存）之间确实会冲突 —— 两个任务同时往
+     * 同一目录写，或一个在解压另一个在删源文件，结果不可预期。
+     * 这条约束对写操作是必需的。</p>
+     *
+     * <p>但只读操作（递归搜索、统计目录大小）不会修改任何东西，
+     * 让它们排在写任务后面是纯粹的浪费：用户搜一个关键词，
+     * 前面若排着一个 10GB 的解压任务，要等几分钟才有结果。</p>
+     *
+     * <p><b>只读任务必须真的只读</b>。往这条队列提交任何会修改文件系统的
+     * 逻辑都会破坏上面的前提 —— 需要在新增调用点时严格确认。</p>
+     *
+     * <p>为什么是 2 个线程而不是更多：手机上的存储 I/O 本身就是瓶颈，
+     * 并发度再高只会互相抢带宽；2 个已经能让「搜索 + 统计」同时跑。</p>
+     */
+    private static final java.util.concurrent.ExecutorService READ_QUEUE =
+            new java.util.concurrent.ThreadPoolExecutor(
+                    2, 2, 30L, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<Runnable>(TASK_QUEUE_MAX),
+                    new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
     /** 偏好落盘的专用线程：commit() 是同步 fsync，不能放 UI 线程 */
     private static final android.os.HandlerThread PREF_THREAD =
             new android.os.HandlerThread("hy-prefs");
@@ -150,6 +174,9 @@ public class FileManagerModule extends HyVqModule {
         PREF_HANDLER = new android.os.Handler(PREF_THREAD.getLooper());
     }
 
+    /** 只读任务的在途计数（与写任务分开统计，界面上分开显示） */
+    private static final java.util.concurrent.atomic.AtomicInteger queuedReads =
+            new java.util.concurrent.atomic.AtomicInteger();
     private static final java.util.concurrent.atomic.AtomicInteger queuedTasks =
             new java.util.concurrent.atomic.AtomicInteger();
 
@@ -15257,28 +15284,54 @@ public class FileManagerModule extends HyVqModule {
     // ── 轻量任务队列：耗时操作排队串行（避免并发写冲突），⋮菜单可查 ──
 
     private void runTask(final Runnable task) {
+        runTaskOn(TASK_QUEUE, task);
+    }
+
+    /**
+     * 提交只读任务（递归搜索、目录统计）。
+     *
+     * <p>走 {@link #READ_QUEUE}，与写任务并行，不必排在解压/粘贴后面。</p>
+     *
+     * <p><b>调用方责任</b>：任务体内**不得修改文件系统**。若混入写操作，
+     * 会与 TASK_QUEUE 上的写任务并发，正是单线程设计要避免的那种冲突。</p>
+     */
+    private void runReadTask(final Runnable task) {
+        runTaskOn(READ_QUEUE, task);
+    }
+
+    /** 两个队列共用的提交逻辑 */
+    private void runTaskOn(final java.util.concurrent.ExecutorService executor,
+                           final Runnable task) {
         if (task == null) return;
         // 先提交再计数：旧代码先 ++ 再 execute，若 execute 抛
         // RejectedExecutionException（策略变更或 shutdown 后），
         // 计数永远停在 +1，全局「队列非空」判断失效。
         try {
-            TASK_QUEUE.execute(() -> {
-                // 任务真正开始执行时才 acquire：若排队很久才轮到，
-                // 提前拉前台服务会让通知栏长时间挂一个「正在处理」。
-                // 首次主动申请通知权限，否则前台服务通知不显示
-                handler.post(FileManagerModule.this::ensureNotificationPermission);
-                com.aliya.hyfilemgr.service.TaskKeepAliveService.acquire(ctx, "正在处理文件");
+            // 只读任务不拉前台服务：搜索/统计通常几秒内结束，
+            // 为它挂一个常驻通知不值得，反而让通知栏闪一下。
+            final boolean isRead = executor == READ_QUEUE;
+            final java.util.concurrent.atomic.AtomicInteger counter = isRead ? queuedReads : queuedTasks;
+            executor.execute(() -> {
+                if (!isRead) {
+                    // 任务真正开始执行时才 acquire：若排队很久才轮到，
+                    // 提前拉前台服务会让通知栏长时间挂一个「正在处理」。
+                    // 首次主动申请通知权限，否则前台服务通知不显示
+                    handler.post(FileManagerModule.this::ensureNotificationPermission);
+                    com.aliya.hyfilemgr.service.TaskKeepAliveService.acquire(ctx, "正在处理文件");
+                }
                 try {
                     task.run();
                 } catch (Throwable t) {
-                    // 这里本来就在 TASK_QUEUE 的后台线程上，alert 必须转主线程
+                    // 这里本来就在后台线程上，alert 必须转主线程
                     handler.post(() -> UiKit.alert(ctx, "任务失败：" + t.getMessage()));
                 } finally {
-                    queuedTasks.decrementAndGet();
-                    com.aliya.hyfilemgr.service.TaskKeepAliveService.release(ctx);
+                    counter.decrementAndGet();
+                    if (!isRead) {
+                        com.aliya.hyfilemgr.service.TaskKeepAliveService.release(ctx);
+                    }
                 }
             });
-            queuedTasks.incrementAndGet();
+            counter.incrementAndGet();
         } catch (java.util.concurrent.RejectedExecutionException full) {
             // 队列满：明确告诉用户在排队，而不是"无法提交任务"。
             // ⚠ 必须 post 回主线程：UiKit.alert 会创建 View/Dialog，
@@ -15331,9 +15384,22 @@ public class FileManagerModule extends HyVqModule {
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         tv.setLineSpacing(0, 1.3f);
         tv.setPadding(dp(4), dp(4), dp(4), dp(4));
-        tv.setText(queuedTasks.get() > 0
-                ? "当前排队/执行中任务：" + queuedTasks.get() + "\n粘贴/压缩/解压/搜索/分类扫描/回收站操作按顺序串行执行，完成后 toast 提示。"
-                : "无进行中任务。\n耗时操作（粘贴/压缩/解压/搜索/分类扫描/回收站）统一排队串行执行，避免并发写同一目录造成数据损坏。");
+        // 两条队列分开计数展示：用户看到「搜索在跑、解压在排队」才知道
+        // 为什么某个操作还没开始，而不是以为卡死了。
+        final int writes = queuedTasks.get();
+        final int reads = queuedReads.get();
+        if (writes == 0 && reads == 0) {
+            tv.setText("无进行中任务。\n\n"
+                    + "· 写操作（粘贴/压缩/解压/删除/回收站）串行执行 —— "
+                    + "同时往一个目录写会损坏数据\n"
+                    + "· 只读操作（搜索/统计）可并行，不会被写任务堵住");
+        } else {
+            StringBuilder sb = new StringBuilder();
+            if (writes > 0) sb.append("写任务（串行）：").append(writes).append(" 个\n");
+            if (reads > 0) sb.append("只读任务（并行）：").append(reads).append(" 个\n");
+            sb.append("\n完成后 toast 提示。");
+            tv.setText(sb.toString());
+        }
         box.addView(tv);
         LinearLayout btns = new LinearLayout(ctx);
         btns.setOrientation(LinearLayout.HORIZONTAL);
@@ -15395,7 +15461,7 @@ public class FileManagerModule extends HyVqModule {
             dialog.dismiss();
             final String root = active.path;
             UiKit.toast(ctx, "正在搜索…");
-            runTask(() -> {
+            runReadTask(() -> {
                 final List<FileEntry> results = new ArrayList<>();
                 searchRecursive(new File(root), kw, results);
                 handler.post(() -> showSearchResults(kw, results));
