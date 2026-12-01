@@ -4674,27 +4674,30 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /** 读扫描路径（无持久化数据时初始化默认值并落盘） */
+    /**
+     * 读扫描路径。
+     *
+     * <p><b>已迁到 {@link com.aliya.hyfilemgr.gallery.GalleryPaths}</b>：
+     * 这里只做委托，保留方法名是为了不改动 30 多个调用点。</p>
+     *
+     * <p>旧实现在「读到空字符串」时自动填默认值，导致用户删光路径后
+     * 下次读取又冒出来 —— 删不掉。新实现区分「键不存在」与「键存在但为空」，
+     * 详见 GalleryPaths.load 的注释。</p>
+     */
     private java.util.ArrayList<String> loadGalleryPaths() {
-        if (galleryScanPaths != null) return galleryScanPaths;
-        galleryScanPaths = new java.util.ArrayList<>();
-        String saved = fmPrefs().getString(PREF_GALLERY_PATHS, "");
-        if (saved.isEmpty()) {
-            for (String p : defaultGalleryPaths()) {
-                if (new File(p).isDirectory()) galleryScanPaths.add(p);
-            }
-            saveGalleryPaths();
-        } else {
-            for (String p : saved.split("\n")) {
-                if (!p.trim().isEmpty()) galleryScanPaths.add(p.trim());
-            }
-        }
-        return galleryScanPaths;
+        return new java.util.ArrayList<>(
+                com.aliya.hyfilemgr.gallery.GalleryPaths.load(ctx));
     }
 
+    /**
+     * 落盘扫描路径。
+     *
+     * <p>同样委托给 GalleryPaths。注意入参用的是内存里的
+     * {@link #galleryScanPaths}，为 null 时不做任何事（与旧行为一致）。</p>
+     */
     private void saveGalleryPaths() {
         if (galleryScanPaths == null) return;
-        fmPrefs().edit().putString(PREF_GALLERY_PATHS,
-                android.text.TextUtils.join("\n", galleryScanPaths)).apply();
+        com.aliya.hyfilemgr.gallery.GalleryPaths.save(ctx, galleryScanPaths);
     }
 
     /** 侧边栏/设置页入口：打开相册页（首个扫描路径） */
@@ -4806,32 +4809,68 @@ public class FileManagerModule extends HyVqModule {
 
         new Thread(() -> {
             File root = new File(rootPath);
-            // 目录分组：本层图片一组 + 每个子目录一组（一层为限，不做全盘递归）
+            // 按配置深度分组扫描。
+            //
+            // 原来的实现写死「本层 + 每个子目录一层」，用户无法调整。
+            // 现在深度可配（GalleryPaths.loadDepth）：
+            //   1 层 → 只看 rootPath 下的图片，子目录各成一组（即原行为）
+            //   2 层 → 子目录里再往下一层
+            //   3 层 → 再往下
+            //
+            // 分组键用「相对 rootPath 的路径」而不是目录名 —— 深度 >1 时
+            // 不同父目录下可能有同名子目录（如 A/Photos 与 B/Photos），
+            // 用名字会撞在一起。
+            final int maxDepth = com.aliya.hyfilemgr.gallery.GalleryPaths.loadDepth(ctx);
             java.util.LinkedHashMap<String, java.util.ArrayList<File>> groups = new java.util.LinkedHashMap<>();
             java.util.ArrayList<File> own = new java.util.ArrayList<>();
+
+            // 迭代式 BFS，避免深目录递归爆栈；同时限制总文件数防止极端目录卡死
+            java.util.ArrayDeque<Object[]> queue = new java.util.ArrayDeque<>();
             File[] kids = root.listFiles();
-            if (kids != null) {
-                java.util.Arrays.sort(kids, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-                for (File f : kids) {
+            if (kids != null) queue.add(new Object[]{root, kids, 1});
+
+            int scanned = 0;
+            final int MAX_FILES = 5000;   // 单次扫描上限，超了就停（用户会看到「已扫描 N 张」）
+            while (!queue.isEmpty() && scanned < MAX_FILES) {
+                Object[] item = queue.poll();
+                File dir = (File) item[0];
+                File[] entries = (File[]) item[1];
+                int level = (Integer) item[2];
+
+                java.util.Arrays.sort(entries, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                for (File f : entries) {
+                    if (scanned >= MAX_FILES) break;
                     if (f.isDirectory()) {
-                        // 子目录：只收直接子层图片
-                        File[] sub = f.listFiles();
-                        java.util.ArrayList<File> subImgs = new java.util.ArrayList<>();
-                        if (sub != null) {
-                            java.util.Arrays.sort(sub, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-                            for (File s : sub) {
-                                if (s.isFile() && com.aliya.hyfilemgr.filemgr.ThumbLoader.isImage(s.getName().toLowerCase(java.util.Locale.ROOT))) {
-                                    subImgs.add(s);
-                                }
+                        // 只在还有余量时下钻
+                        if (level < maxDepth) {
+                            File[] sub = f.listFiles();
+                            if (sub != null && sub.length > 0) {
+                                queue.add(new Object[]{f, sub, level + 1});
                             }
                         }
-                        if (!subImgs.isEmpty()) groups.put(f.getName(), subImgs);
-                    } else if (com.aliya.hyfilemgr.filemgr.ThumbLoader.isImage(f.getName().toLowerCase(java.util.Locale.ROOT))) {
-                        own.add(f);
+                    } else if (com.aliya.hyfilemgr.filemgr.ThumbLoader
+                            .isImage(f.getName().toLowerCase(java.util.Locale.ROOT))) {
+                        scanned++;
+                        // root 自身的图片归到空键组，其它按相对路径分组
+                        String rel = rootPath.equals(dir.getAbsolutePath())
+                                ? ""
+                                : dir.getAbsolutePath().substring(
+                                        Math.min(rootPath.length() + 1, dir.getAbsolutePath().length()));
+                        if (rel.isEmpty()) {
+                            own.add(f);
+                        } else {
+                            groups.computeIfAbsent(rel, k -> new java.util.ArrayList<>()).add(f);
+                        }
                     }
                 }
             }
-            if (!own.isEmpty()) groups.put("", own);
+            if (!own.isEmpty()) {
+                // 空键组必须排最前（root 自身的图片），LinkedHashMap 保序
+                java.util.LinkedHashMap<String, java.util.ArrayList<File>> withOwn = new java.util.LinkedHashMap<>();
+                withOwn.put("", own);
+                withOwn.putAll(groups);
+                groups = withOwn;
+            }
             final java.util.LinkedHashMap<String, java.util.ArrayList<File>> fGroups = groups;
             handler.post(() -> {
                 if (contentMode != ContentMode.GALLERY || !rootPath.equals(galleryCurDir)) return;
@@ -4848,6 +4887,7 @@ public class FileManagerModule extends HyVqModule {
                     return;
                 }
                 for (java.util.Map.Entry<String, java.util.ArrayList<File>> g : fGroups.entrySet()) {
+                    // key 现在是相对路径（可能多层），直接拼回绝对路径
                     String dir = g.getKey().isEmpty() ? rootPath
                             : new File(rootPath, g.getKey()).getAbsolutePath();
                     addGalleryGroup(g.getKey(), dir, g.getValue());
@@ -5440,17 +5480,34 @@ public class FileManagerModule extends HyVqModule {
                     true, null);
         }
 
-        // ── 扫描路径 ──
+        // ── 相册扫描路径 ──
+        // 路径管理已独立成页（buildGalleryPathsSettings）。
+        // 原来把「增删路径 + 快捷添加 + 扫描深度」塞在画质设置里，
+        // 一屏放不下，用户也分不清这两类设置。
         box.addView(sectionHeaderInCard("相册扫描路径"));
 
-        TextView hint = new TextView(ctx);
-        hint.setText("相册页按这些路径扫描图片（含一层子目录）。点路径删除，点下方快捷项添加。");
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        hint.setTextColor(UiKit.color(ctx,
-                com.google.android.material.R.attr.colorOnSurfaceVariant));
-        hint.setLineSpacing(dp(2), 1f);
-        hint.setPadding(dp(14), 0, dp(14), dp(8));
-        box.addView(hint);
+        int pathCount = com.aliya.hyfilemgr.gallery.GalleryPaths.load(ctx).size();
+        int depth = com.aliya.hyfilemgr.gallery.GalleryPaths.loadDepth(ctx);
+        addInfoRow(box, "扫描路径与深度",
+                pathCount + " 个路径 · 深度 " + depth + " 层", true, v -> {
+                    hideSettingsDialog();
+                    showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
+                });
+
+        return box;
+    }
+
+    /**
+     * 相册扫描路径管理页（独立页）。
+     *
+     * <p><b>为什么独立成页</b>：这块有增、删、改深度三类操作，
+     * 加上快捷添加列表，塞进画质设置页要占满两屏，而两者关注点毫无关系
+     * （一个管「扫哪些目录」，一个管「图片怎么解码」）。</p>
+     */
+    private View buildGalleryPathsSettings() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(sectionHeaderInCard("已添加的路径"));
 
         final LinearLayout list = new LinearLayout(ctx);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -5460,56 +5517,149 @@ public class FileManagerModule extends HyVqModule {
         final Runnable[] rebuildHolder = new Runnable[1];
         rebuildHolder[0] = () -> {
             list.removeAllViews();
-            for (final String p : loadGalleryPaths()) {
-                String shown = p.replace(
-                        android.os.Environment.getExternalStorageDirectory().getAbsolutePath(),
-                        "内部存储");
-                addInfoRow(list, shown, "点击删除此扫描路径", true, v -> {
-                    loadGalleryPaths().remove(p);
-                    saveGalleryPaths();
-                    UiKit.toast(ctx, "已删除");
-                    rebuildHolder[0].run();
+            java.util.List<String> paths = com.aliya.hyfilemgr.gallery.GalleryPaths.load(ctx);
+            String root;
+            try {
+                root = android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
+            } catch (Throwable t) {
+                root = null;
+            }
+            for (final String p : paths) {
+                String shown = com.aliya.hyfilemgr.gallery.GalleryPaths.displayName(root, p);
+                boolean available = com.aliya.hyfilemgr.gallery.GalleryPaths.isAvailable(p);
+                // 长按删除 + 确认：原实现点一下就删，误触后无法恢复
+                View row = addInfoRow(list, shown,
+                        available ? "长按删除 · " + p : "目录不存在 · 长按删除",
+                        available, v -> UiKit.toast(ctx, available ? "长按可删除此路径" : "该目录当前不存在"));
+                row.setOnLongClickListener(v -> {
+                    confirmRemoveGalleryPath(p, shown, rebuildHolder[0]);
+                    return true;
                 });
             }
-            if (loadGalleryPaths().isEmpty()) {
-                addInfoRow(list, "（无扫描路径）", "点下方快捷项添加", false, null);
+            if (paths.isEmpty()) {
+                addInfoRow(list, "（无扫描路径）", "在下方添加快捷路径，或手动输入目录", false, null);
             }
         };
         rebuildHolder[0].run();
 
-        // ── 常用路径快捷添加（存在且未在列表中才显示）──
+        // ── 扫描深度 ──
+        box.addView(sectionHeaderInCard("扫描深度"));
+        int curDepth = com.aliya.hyfilemgr.gallery.GalleryPaths.loadDepth(ctx);
+        final String[] depthLabels = {
+                "1 层（只看该目录下的图片）",
+                "2 层（含一级子目录）",
+                "3 层（含两级子目录）"
+        };
+        for (int d = 1; d <= com.aliya.hyfilemgr.gallery.GalleryPaths.MAX_DEPTH; d++) {
+            final int depth = d;
+            boolean active = curDepth == d;
+            addInfoRow(box, depthLabels[d - 1],
+                    active ? "当前" : "点击设为 " + d + " 层",
+                    active, v -> {
+                        com.aliya.hyfilemgr.gallery.GalleryPaths.saveDepth(ctx, depth);
+                        UiKit.toast(ctx, "扫描深度设为 " + depth + " 层");
+                        hideSettingsDialog();
+                        showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
+                    });
+        }
+        TextView depthTip = settingsTipText();
+        depthTip.setText("深度越大扫到的图越多，但首次加载越慢。"
+                + "如果相册页打开要等很久，先把深度调到 1 层试试。");
+        addTipToGroup(depthTip);
+
+        // ── 快捷添加 ──
         box.addView(sectionHeaderInCard("快捷添加"));
-        String root = android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
-        String[][] quickPaths = {
-                {"DCIM（相机）", root + "/DCIM"},
-                {"DCIM/Camera", root + "/DCIM/Camera"},
-                {"Pictures", root + "/Pictures"},
-                {"Screenshots（截图）", root + "/Pictures/Screenshots"},
-                {"Download（下载）", root + "/Download"}};
+        java.util.List<String> current = com.aliya.hyfilemgr.gallery.GalleryPaths.load(ctx);
         boolean anyQuick = false;
-        for (final String[] qp : quickPaths) {
-            if (!new File(qp[1]).isDirectory()) continue;
-            if (loadGalleryPaths().contains(qp[1])) continue;
+        for (final String[] qp :
+                com.aliya.hyfilemgr.gallery.GalleryPaths.quickCandidates(ctx)) {
+            if (current.contains(qp[1])) continue;
             anyQuick = true;
-            addInfoRow(box, "＋ " + qp[0], qp[1].replace(root, "内部存储"), true, v -> {
-                loadGalleryPaths().add(qp[1]);
-                saveGalleryPaths();
-                UiKit.toast(ctx, "已添加 " + qp[0]);
-                hideSettingsDialog();
-                showInSettingsDialog("图片查看器", this::buildGallerySettings);
-            });
+            boolean exists = com.aliya.hyfilemgr.gallery.GalleryPaths.isAvailable(qp[1]);
+            addInfoRow(box, "＋ " + qp[0],
+                    qp[1] + (exists ? "" : "（目录不存在）"),
+                    true, v -> {
+                        com.aliya.hyfilemgr.gallery.GalleryPaths.add(ctx, qp[1]);
+                        UiKit.toast(ctx, "已添加 " + qp[0]);
+                        hideSettingsDialog();
+                        showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
+                    });
         }
         if (!anyQuick) {
-            TextView none = new TextView(ctx);
-            none.setText("常用路径均已添加");
-            none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            none.setTextColor(UiKit.color(ctx,
-                    com.google.android.material.R.attr.colorOnSurfaceVariant));
-            none.setPadding(dp(14), dp(6), dp(14), dp(10));
-            box.addView(none);
+            addInfoRow(box, "（所有快捷路径已添加）", null, false, null);
         }
 
+        // ── 手动输入 ──
+        box.addView(sectionHeaderInCard("手动输入路径"));
+        final EditText input = new EditText(ctx);
+        input.setHint("/storage/emulated/0/某个目录");
+        input.setSingleLine(true);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addInfoRow(box, "添加此路径", "路径必须以 / 开头", true, v -> {
+            String raw = input.getText().toString();
+            String norm = com.aliya.hyfilemgr.gallery.GalleryPaths.normalize(raw);
+            if (norm == null) {
+                UiKit.toast(ctx, "路径无效：必须以 / 开头");
+                return;
+            }
+            if (!com.aliya.hyfilemgr.gallery.GalleryPaths.isAvailable(norm)) {
+                // 允许添加不存在的目录（可能是还没创建或临时不可访问），但要告知
+                UiKit.toast(ctx, "已添加，但该目录当前不存在");
+            } else {
+                UiKit.toast(ctx, "已添加");
+            }
+            com.aliya.hyfilemgr.gallery.GalleryPaths.add(ctx, norm);
+            hideSettingsDialog();
+            showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
+        });
+
+        TextView manualTip = settingsTipText();
+        manualTip.setText("支持任意绝对路径。不在内部存储下的目录（如外接 U 盘、"
+                + "/storage 挂载点）也能加，只要系统允许读取。");
+        addTipToGroup(manualTip);
+
+        // ── 恢复默认 ──
+        addInfoRow(box, "恢复系统默认路径", "清空当前列表，填入系统检测到的相册目录",
+                false, v -> {
+                    com.aliya.hyfilemgr.gallery.GalleryPaths.resetToDefaults(ctx);
+                    UiKit.toast(ctx, "已恢复默认路径");
+                    hideSettingsDialog();
+                    showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
+                });
+
         return box;
+    }
+
+    /** 删除路径的确认弹窗 */
+    private void confirmRemoveGalleryPath(final String path, String shown, Runnable onDone) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(4));
+        TextView tv = new TextView(ctx);
+        tv.setText("从扫描列表中移除「" + shown + "」？\n\n"
+                + "只影响相册页的扫描范围，不会删除任何图片文件。");
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
+        tv.setLineSpacing(0, 1.3f);
+        box.addView(tv);
+
+        final android.app.Dialog dialog = UiKit.glassDialog(ctx, box);
+        LinearLayout btns = new LinearLayout(ctx);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(android.view.Gravity.END);
+        btns.setPadding(dp(12), dp(8), dp(12), dp(8));
+        btns.addView(textButton("取消", v -> dialog.dismiss()));
+        btns.addView(textButton("移除", v -> {
+            com.aliya.hyfilemgr.gallery.GalleryPaths.remove(ctx, path);
+            UiKit.toast(ctx, "已移除");
+            dialog.dismiss();
+            onDone.run();
+        }));
+        box.addView(btns);
+        dialog.show();
     }
 
     /** 高清模式默认值（持久化，默认开） */
