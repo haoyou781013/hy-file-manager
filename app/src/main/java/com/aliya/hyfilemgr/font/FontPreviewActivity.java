@@ -33,8 +33,8 @@ import java.io.File;
  */
 public class FontPreviewActivity extends Activity {
 
-    /** 供 onDestroy 清理的 SAF 临时字体副本 */
-    private File tmpFontFile;
+    /** 供 onDestroy 清理的 SAF 临时字体副本（后台写、主线程读） */
+    private volatile File tmpFontFile;
 
     /** 字体文件大小上限：超过 40MB 视为异常，不交给系统解析器 */
     private static final long MAX_FONT_BYTES = 40L * 1024 * 1024;
@@ -110,9 +110,19 @@ public class FontPreviewActivity extends Activity {
             title = filePath != null ? new File(filePath).getName() : "字体预览";
         }
 
-        loadTypeface();
+        // 先把界面立起来，再在后台加载字体。
+        //
+        // 字体解析要读整份文件（SAF 场景还要先复制到缓存），中文完整字体
+        // 常见 10–30MB。放在 onCreate 主线程会把首帧卡住数秒，直接 ANR。
         setContentView(buildUi());
         renderSamples();
+        new Thread(() -> {
+            loadTypeface();
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                renderSamples();
+            });
+        }, "HyFontLoad").start();
     }
 
     /** 加载字体：本地路径优先，其次 SAF URI（先复制到缓存再加载） */

@@ -245,6 +245,8 @@ public class MediaPlayerActivity extends Activity {
     private boolean prepared = false;
     /** 标记"是我们主动切换"的加载，用于区分播放结束与出错 */
     private boolean switching = false;
+    /** 播放请求序号：后台解析完成后，只有最后一次请求的结果能落地 */
+    private int playSeq = 0;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -513,29 +515,46 @@ public class MediaPlayerActivity extends Activity {
         btnPrev.setAlpha(i > 0 ? 1f : 0.35f);
         btnNext.setAlpha(i < playlist.length - 1 ? 1f : 0.35f);
 
-        try {
-            // 外挂字幕（对齐 Kazumi）：优先用 ExoPlayer 内建字幕轨道，
-            // 支持 SRT / SSA(ASS) / VTT；ASS 特效需 libass，本项目不做。
-            androidx.media3.common.MediaItem mi;
-            List<androidx.media3.common.MediaItem.SubtitleConfiguration> subs =
-                    findSubtitles(path, isUri);
-            androidx.media3.common.MediaItem base = PlayerCore.mediaItem(path, isUri);
-            if (base == null) {
-                UiKit.toast(this, "无效的播放地址");
-                return;
+        // 解析 MediaItem 可能很重：zip:// 场景要把视频整段解到缓存（动辄几百 MB），
+        // 外挂字幕也要读文件。全放主线程会让「点开视频」卡住数秒，直接 ANR。
+        // 后台解析 → 回主线程 prepare；playSeq 防快速切集时旧结果覆盖新结果。
+        final int mySeq = ++playSeq;
+        final boolean fIsUri = isUri;
+        new Thread(() -> {
+            List<androidx.media3.common.MediaItem.SubtitleConfiguration> subs = null;
+            androidx.media3.common.MediaItem base = null;
+            String err = null;
+            try {
+                // 外挂字幕（对齐 Kazumi）：优先用 ExoPlayer 内建字幕轨道，
+                // 支持 SRT / SSA(ASS) / VTT；ASS 特效需 libass，本项目不做。
+                subs = findSubtitles(path, fIsUri);
+                base = PlayerCore.mediaItem(path, fIsUri);
+            } catch (Throwable t) {
+                err = t.getMessage();
             }
-            if (!subs.isEmpty()) {
-                mi = base.buildUpon().setSubtitleConfigurations(subs).build();
-                UiKit.toast(this, "已加载 " + subs.size() + " 条字幕");
-            } else {
-                mi = base;
-            }
-            player.setMediaItem(mi);
-            player.setPlayWhenReady(true);
-            player.prepare();
-        } catch (Throwable t) {
-            UiKit.toast(this, "打开失败：" + t.getMessage());
-        }
+            final List<androidx.media3.common.MediaItem.SubtitleConfiguration> fSubs = subs;
+            final androidx.media3.common.MediaItem fBase = base;
+            final String fErr = err;
+            runOnUiThread(() -> {
+                if (isDestroyed() || mySeq != playSeq || player == null) return;
+                if (fErr != null) {
+                    UiKit.toast(this, "打开失败：" + fErr);
+                    return;
+                }
+                if (fBase == null) {
+                    UiKit.toast(this, "无效的播放地址");
+                    return;
+                }
+                androidx.media3.common.MediaItem mi = fBase;
+                if (fSubs != null && !fSubs.isEmpty()) {
+                    mi = fBase.buildUpon().setSubtitleConfigurations(fSubs).build();
+                    UiKit.toast(this, "已加载 " + fSubs.size() + " 条字幕");
+                }
+                player.setMediaItem(mi);
+                player.setPlayWhenReady(true);
+                player.prepare();
+            });
+        }, "HyMediaPrep").start();
     }
 
     /** 左下角「选择文件」：列出当前播放列表（当前目录的音视频文件），点选即切换播放 */

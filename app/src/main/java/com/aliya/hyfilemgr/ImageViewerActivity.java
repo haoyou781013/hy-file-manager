@@ -68,6 +68,8 @@ public class ImageViewerActivity extends Activity {
     private static final long BG_ANIM_MS = 220;
 
     private ViewPager2 pager;
+    /** 翻页回调：onDestroy 要注销，否则 pager 与 Activity 互相持住 */
+    private ViewPager2.OnPageChangeCallback pageCallback;
     private GalleryAdapter adapter;
     private View topBar, bottomBar;
     private boolean barsVisible = true;
@@ -128,7 +130,17 @@ public class ImageViewerActivity extends Activity {
             gallery = list;
             galleryIndex = Math.max(0, Math.min(idx, list.length - 1));
         } else {
-            gallery = new String[]{ isUri ? uriStr : path };
+            String single = isUri ? uriStr : path;
+            if (single == null || single.isEmpty()) {
+                // 没有任何可显示的路径（外部 "image_uri" 协议入口可能漏传）。
+                // 若放行，gallery 会是 {null}，后续 bind/ensureLoaded 都有 null 守卫，
+                // 不会崩，但用户看到的是一个永久空白页、连失败原因都没有。
+                android.widget.Toast.makeText(this, "没有可显示的图片路径",
+                        android.widget.Toast.LENGTH_SHORT).show();
+                finish();
+                return;
+            }
+            gallery = new String[]{ single };
             galleryIndex = 0;
         }
 
@@ -169,7 +181,7 @@ public class ImageViewerActivity extends Activity {
         pager.setOffscreenPageLimit(1);
         pager.setCurrentItem(galleryIndex, false);
 
-        pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+        pageCallback = new ViewPager2.OnPageChangeCallback() {
             @Override public void onPageSelected(int position) {
                 galleryIndex = position;
                 String p = gallery[position];
@@ -183,7 +195,8 @@ public class ImageViewerActivity extends Activity {
                 // 按钮可用性跟随当前路径：zip 虚拟路径不能删/设背景
                 refreshBottomButtons();
             }
-        });
+        };
+        pager.registerOnPageChangeCallback(pageCallback);
     }
 
     /**
@@ -337,6 +350,15 @@ public class ImageViewerActivity extends Activity {
         /** 本次解码用的画质 */
         private ViewerSettings.Quality boundQuality;
         private boolean decoding;
+        /**
+         * 本次实际解码出的档位（可能被内存预算或像素硬闸降级）。
+         *
+         * <p><b>不能拿它做重解判定</b>：{@link #boundQuality} 记的是「请求的档位」，
+         * 若把实际档位写进去，ensureLoaded 会在每次翻回时都判定「画质不一致」
+         * 而反复重解（受内存限制时永远是 LOW，永远不匹配）。
+         * 这个字段只用于诊断与后续 UI 提示。</p>
+         */
+        private ViewerSettings.Quality boundActualQuality;
         /** 解码序号：连续翻页时只认最后一次，防旧图晚到覆盖新图 */
         private int seq;
 
@@ -406,6 +428,18 @@ public class ImageViewerActivity extends Activity {
         /** 只记录目标路径，不解码（供 onBindViewHolder 用） */
         void setPendingPath(String path) {
             pendingPath = path;
+        }
+
+        /** 释放本页持有的位图并作废在途解码。Activity 销毁时逐页调用 */
+        void releaseBitmap() {
+            seq++;                 // 在途结果回来时序号对不上，会被回收
+            iv.animate().cancel();
+            android.graphics.drawable.Drawable d = iv.getDrawable();
+            iv.setImageDrawable(null);
+            if (d instanceof android.graphics.drawable.BitmapDrawable) {
+                Bitmap b = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
+                if (b != null && !b.isRecycled()) b.recycle();
+            }
         }
 
         /**
@@ -480,6 +514,10 @@ public class ImageViewerActivity extends Activity {
                     if (decoded instanceof android.graphics.drawable.AnimatedImageDrawable) {
                         final android.graphics.drawable.Drawable d = decoded;
                         post(() -> {
+                            if (isDestroyed()) {
+                                ((android.graphics.drawable.AnimatedImageDrawable) d).stop();
+                                return;
+                            }
                             if (mySeq != seq) return;
                             decoding = false;
                             iv.setImageDrawable(d);
@@ -507,8 +545,9 @@ public class ImageViewerActivity extends Activity {
                                 final ViewerSettings.Quality quality) {
             new Thread(() -> {
                 Bitmap bmp = null;
+                ViewerSettings.Quality[] actualQ = { quality };
                 try {
-                    bmp = decodeWithQuality(path, false, quality);
+                    bmp = decodeWithQuality(path, false, quality, actualQ);
                 } catch (Throwable t) {
                     // 旧实现是 catch (Throwable ignored) {}，解码失败悄无声息，
                     // 排查时完全看不到原因。现在按日志等级记录，默认 WARN
@@ -518,6 +557,11 @@ public class ImageViewerActivity extends Activity {
                 }
                 final Bitmap fb = bmp;
                 post(() -> {
+                    if (isDestroyed()) {
+                        // Activity 已销毁：这个位图再也不会被贴上，立即回收
+                        if (fb != null && !fb.isRecycled()) fb.recycle();
+                        return;
+                    }
                     if (mySeq != seq) {
                         // 序号已变（用户翻页/页面重建）→ 这张图没人用，必须回收。
                         // 旧实现直接 return，而 fb 是 decodeSampled 出的 ARGB_8888
@@ -527,6 +571,7 @@ public class ImageViewerActivity extends Activity {
                         return;
                     }
                     decoding = false;
+                    boundActualQuality = actualQ[0];
                     if (fb == null) {
                         return;   // 解码失败：留空白，不弹 toast 打扰翻页
                     }
@@ -631,6 +676,33 @@ public class ImageViewerActivity extends Activity {
      * 不动用户在别的压缩包里开的缓存。</p>
      */
     @Override protected void onDestroy() {
+        // 先注销回调 + 逐页回收位图，再 super。
+        //
+        // 原实现只清 zip 磁盘缓存：翻页回调未注销，解码线程回来后还会向
+        // 已销毁的 View 写位图；每页持有的 Bitmap 全靠 GC。旋转大图相册时
+        // 旧 Activity 被解码线程延长生命周期，堆峰值翻倍。
+        if (pager != null && pageCallback != null) {
+            try {
+                pager.unregisterOnPageChangeCallback(pageCallback);
+            } catch (Throwable t) {
+                android.util.Log.w(TAG_IV, "unregister page callback failed", t);
+            }
+            pageCallback = null;
+        }
+        try {
+            // ViewPager2 的子 0 是内部 RecyclerView，页在它下面
+            android.view.ViewGroup vg = pager == null ? null
+                    : (android.view.ViewGroup) pager.getChildAt(0);
+            if (vg != null) {
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    android.view.View v = vg.getChildAt(i);
+                    if (v instanceof ImagePage) ((ImagePage) v).releaseBitmap();
+                }
+            }
+        } catch (Throwable t) {
+            android.util.Log.w(TAG_IV, "release page bitmaps failed", t);
+        }
+
         super.onDestroy();
         try {
             java.util.Set<String> archives = new java.util.HashSet<>();
@@ -703,7 +775,8 @@ public class ImageViewerActivity extends Activity {
      * {@link MemoryBudget#sampleSizeFor} 统一计算采样率，
      * 并由 {@link MemoryBudget#resolveQuality} 在内存超预算时自动降级。</p>
      */
-    private Bitmap decodeWithQuality(String src, boolean isUri, ViewerSettings.Quality wanted)
+    private Bitmap decodeWithQuality(String src, boolean isUri, ViewerSettings.Quality wanted,
+                                     ViewerSettings.Quality[] outActual)
             throws Exception {
         // zip 虚拟路径：先解出到 cacheDir/zipview（查看器页每次只解当前页）
         if (src != null && src.startsWith(ZIP_PREFIX)) {
@@ -740,6 +813,21 @@ public class ImageViewerActivity extends Activity {
                             + settings.memoryLimitMb + "MB）");
         }
 
+        // ③ 原图档的像素硬闸。
+        //
+        // 内存预算闸在默认配置下基本不触发（默认上限 1024MB 超过多数机器的
+        // maxMemory，比值恒真），极端尺寸完全靠这道闸兜底：
+        // 30000×30000 全尺寸 ARGB_8888 约 3.6GB，必然 OOM 且无第二次机会。
+        if (actual == ViewerSettings.Quality.ORIGINAL
+                && (long) o.outWidth * o.outHeight > MAX_DECODE_PIXELS) {
+            actual = ViewerSettings.Quality.HIGH;
+            sample = MemoryBudget.sampleSizeFor(actual, o.outWidth, o.outHeight,
+                    screenW, screenH);
+            log(ViewerSettings.LogLevel.WARN,
+                    "原图超 " + (MAX_DECODE_PIXELS / 1_000_000) + "MP，降为高清: "
+                            + o.outWidth + "×" + o.outHeight);
+        }
+
         o.inSampleSize = sample;
         o.inJustDecodeBounds = false;
         // RGB_565 只有 LOW 档用，其余都是 ARGB_8888
@@ -752,6 +840,8 @@ public class ImageViewerActivity extends Activity {
                         + " 预估 " + (MemoryBudget.estimateBytes(o.outWidth, o.outHeight,
                         sample, actual) / 1024 / 1024) + "MB"
                         + " 堆已用 " + (used / 1024 / 1024) + "MB");
+
+        if (outActual != null) outActual[0] = actual;
 
         if (isUri) {
             try (InputStream in = getContentResolver().openInputStream(Uri.parse(src))) {
