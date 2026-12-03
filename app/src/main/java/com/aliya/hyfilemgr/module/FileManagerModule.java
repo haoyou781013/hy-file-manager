@@ -4464,7 +4464,7 @@ public class FileManagerModule extends HyVqModule {
                     showInSettingsDialog("软件更新", this::showUpdatePageBody);
                 });
         addSettingsRow(box, "问题反馈",
-                "崩溃 · 建议 · 其他（无需注册账号）", R.drawable.ic_info, v -> {
+                "崩溃 · 建议 · 其他", R.drawable.ic_info, v -> {
                     showFeedbackDialog();
                 });
         addSettingsRow(box, "关于",
@@ -5453,34 +5453,6 @@ public class FileManagerModule extends HyVqModule {
                 + "超过上限就按 原图 → 高清 → 标准 → 低 逐级降级。"
                 + "\n48MP 照片的原图约需 192 MB，1 GB 上限下余量充足。");
         addTipToGroup(memTip);
-
-        // ── 调试 ──
-        // 只在调试模式开启时显示（关于页版本号连点 7 次）
-        if (com.aliya.hyfilemgr.crash.DebugMode.isEnabled(ctx)) {
-            box.addView(sectionHeaderInCard("调试"));
-
-            addInfoRow(box, "日志等级",
-                    vs.logLevel.label + " · "
-                            + (vs.logLevel == com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel.OFF
-                            ? "不记录" : "记录该等级及以上的诊断信息"), true, v -> {
-                        com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel next =
-                                nextLogLevel(vs.logLevel);
-                        com.aliya.hyfilemgr.viewer.ViewerSettings.saveLogLevel(ctx, next);
-                        rebuildSettingsContent(this::buildGallerySettings);
-                        UiKit.toast(ctx, "日志等级：" + next.label);
-                    });
-
-            TextView logTip = settingsTipText();
-            logTip.setText("记录到 logcat 的 tag 为 HYViewer。"
-                    + "\n默认「警告」只记内存降级等异常；「调试」会记录每张图的"
-                    + "解码尺寸、采样率、预估内存与堆占用。");
-            addTipToGroup(logTip);
-
-            addInfoRow(box, "当前内存占用",
-                    (com.aliya.hyfilemgr.viewer.MemoryBudget.usedHeapBytes() / 1024 / 1024)
-                            + " MB / 上限 " + vs.memoryLimitMb + " MB",
-                    true, null);
-        }
 
         // ── 相册扫描路径 ──
         // 路径管理已独立成页（buildGalleryPathsSettings）。
@@ -7482,6 +7454,68 @@ public class FileManagerModule extends HyVqModule {
      * <p><b>为什么拆成清单</b>：旧版是一大段文本，用户看不清也没耐心读。
      * 拆开后每项都能扫读，且报 issue 时可直接报版本号/库版本。</p>
      */
+    // ══════════ 调试工具（仅调试模式）══════════
+
+    /**
+     * 调试工具页：调试模式下所有调试内容的唯一入口。
+     *
+     * <p>之前这些东西是散的：日志等级在图片查看器设置里，
+     * 崩溃日志在关于页单独一行。两者都只在调试模式下出现，
+     * 用户开了调试还得去两个地方找。现在全部收到这一页。</p>
+     */
+    private View buildDebugSettings() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        com.aliya.hyfilemgr.viewer.ViewerSettings.Snapshot vs =
+                com.aliya.hyfilemgr.viewer.ViewerSettings.load(ctx);
+
+        // ── 图片查看器日志 ──
+        box.addView(sectionHeaderInCard("图片查看器日志"));
+        addInfoRow(box, "日志等级",
+                vs.logLevel.label + " · "
+                        + (vs.logLevel == com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel.OFF
+                        ? "不记录" : "记录该等级及以上的诊断信息"), true, v -> {
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.LogLevel next =
+                            nextLogLevel(vs.logLevel);
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.saveLogLevel(ctx, next);
+                    rebuildSettingsContent(this::buildDebugSettings);
+                    UiKit.toast(ctx, "日志等级：" + next.label);
+                });
+
+        TextView logTip = settingsTipText();
+        logTip.setText("记录到 logcat 的 tag 为 HYViewer。"
+                + "\n默认「警告」只记内存降级等异常；「调试」会记录每张图的"
+                + "解码尺寸、采样率、预估内存与堆占用。");
+        addTipToGroup(logTip);
+
+        addInfoRow(box, "当前内存占用",
+                (com.aliya.hyfilemgr.viewer.MemoryBudget.usedHeapBytes() / 1024 / 1024)
+                        + " MB / 上限 " + vs.memoryLimitMb + " MB",
+                true, null);
+
+        // ── 崩溃记录 ──
+        box.addView(sectionHeaderInCard("崩溃记录"));
+        File crashDir = com.aliya.hyfilemgr.crash.CrashHandler.logDir(ctx);
+        String[] logs = crashDir.list((d, n) -> n.endsWith(".log")
+                && (n.startsWith("crash_") || n.startsWith("anr_") || n.startsWith("exit_")));
+        int logCount = logs == null ? 0 : logs.length;
+        addInfoRow(box, "崩溃日志",
+                logCount == 0 ? "无记录" : logCount + " 条记录，可查看 / 分享 / 删除",
+                true, v -> showInSettingsDialog("崩溃日志", this::showCrashLogPage));
+
+        // ── 调试模式开关 ──
+        box.addView(sectionHeaderInCard("调试模式"));
+        addInfoRow(box, "关闭调试模式",
+                "关闭后本页与所有调试内容一并隐藏", true, v -> {
+                    com.aliya.hyfilemgr.crash.DebugMode.setEnabled(ctx, false);
+                    UiKit.toast(ctx, "调试模式已关闭");
+                    showInSettingsDialog("关于", this::showAboutPageBody);
+                });
+
+        return box;
+    }
+
     // ══════════ 崩溃日志查看（仅调试模式）══════════
 
     /**
@@ -7742,11 +7776,14 @@ public class FileManagerModule extends HyVqModule {
         // 这里不能再 box.addView(verRow) —— 会抛
         // IllegalStateException: The specified child already has a parent。
 
-        // 调试模式开启后：暴露崩溃日志入口
+        // 调试模式开启后：暴露唯一的调试入口。
+        // 调试相关的东西全部收进这一页（日志等级 / 内存占用 / 崩溃日志），
+        // 之前日志等级在图片查看器设置里、崩溃日志在关于页单列，
+        // 两个地方都算「调试」，用户要开着调试模式到处找。
         if (dmOn) {
-            addInfoRow(box, "崩溃日志",
-                    "查看 / 分享 / 删除历史崩溃报告与 ANR 记录", true,
-                    v -> showCrashLogPage());
+            addInfoRow(box, "调试工具",
+                    "日志等级 / 内存占用 / 崩溃日志", true,
+                    v -> showInSettingsDialog("调试工具", this::buildDebugSettings));
         }
 
         addInfoRow(box, "包名", ctx.getPackageName(), true, null);
@@ -7757,7 +7794,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(sectionHeaderInCard("开源仓库"));
         addInfoRow(box, "GitHub", REPO_GITHUB, true, v -> openUrl(REPO_GITHUB));
         addInfoRow(box, "Gitee", REPO_GITEE, true, v -> openUrl(REPO_GITEE));
-        addInfoRow(box, "问题反馈", "无需注册，应用内直接提交", true,
+        addInfoRow(box, "问题反馈", "应用内直接提交", true,
                 v -> showFeedbackDialog());
 
         // ══════ 第三方开源库（许可证合规 + 排查用）══════
@@ -7770,6 +7807,16 @@ public class FileManagerModule extends HyVqModule {
         addInfoRow(box, "XZ for Java", "Public Domain", false, null);
         addInfoRow(box, "zstd-jni", "BSD-2-Clause", false, null);
         addInfoRow(box, "junrar", "UnRAR License（仅解压）", false, null);
+        addInfoRow(box, "Material Symbols · Google", "Apache-2.0（图标）", false, null);
+
+        // ══════ 借鉴与参考 ══════
+        // 与上面的「第三方开源库」区分：那一段是依赖（进 APK 的库），
+        // 这一段是开发时参照过的项目 —— 有开源的，也有纯交互模型参考。
+        box.addView(sectionHeaderInCard("借鉴与参考"));
+        addInfoRow(box, "MaterialFiles", "SAF 写入后校验、列表性能优化", false, null);
+        addInfoRow(box, "Ghost Commander", "复制完成后二次确认的容错思路", false, null);
+        addInfoRow(box, "MT 管理器", "双窗格交互模型（仅参考，未使用其代码）", false, null);
+        addInfoRow(box, "FCL（Fold Craft Launcher）", "侧边栏「类挂载」布局（仅参考）", false, null);
 
         // ══════ 诊断 ══════
         box.addView(sectionHeaderInCard("诊断"));
