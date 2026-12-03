@@ -1,3 +1,118 @@
+## 1.0.8 — 2026-12-03（vc14）
+
+> 本轮以**相册路径重构 + 图标包统一 + 页面转场重做**为主线，另有一轮全量
+> 代码审查（7 个子代理 + Lint + Manifest）修出的严重问题。
+> 22 个提交，99 文件，+5093 / -1076。测试由 118 个用例增至 196 个。
+
+### 相册扫描路径（`6636bab` + `e8c8415`）
+
+路径管理抽成 `gallery/GalleryPaths`（220 行）并独立成页。原实现散在
+`FileManagerModule` 里、与画质设置混在同一页。
+
+修掉一个旧 bug：原逻辑「读到空字符串」就填默认值并落盘，用户删光路径后
+下次读取又冒出来 —— 删不掉。现在区分「键不存在」（首次启动）与
+「键存在但为空」（用户删光了）。
+
+扫描深度可配 1/2/3 层，迭代式 BFS。分组键从「目录名」改为「相对 rootPath
+的路径」：深度 >1 时 `A/Photos` 与 `B/Photos` 会撞键。加 5000 文件上限。
+
+三个添加入口：SAF / 应用内浏览 / 手动输入，统一收口到 `addGalleryPathAndRefresh`。
+SAF 结果映射回真实路径时踩了三个坑（审查发现）：
+
+| 问题 | 根因 |
+|---|---|
+| API 23 上恒失效 | `DocumentsContract.isTreeUri` / `getTreeDocumentId` 都是 API 24+；API 23 落到 `getDocumentId`，它只认 `document/` 段 |
+| 含 `%` 的目录名映射错 | `getTreeDocumentId` 返回已解码明文，再 `Uri.decode` 是二次解码 |
+| 孤儿持久化授权 | 扫描不用 SAF URI，取了即弃；还让目录额外出现在侧边栏「挂载」里 |
+
+### 压缩包（`64b9fd6` + `f53d407`）
+
+**退出包根回到进入前的位置。** 原实现用 `zip.getParent()`，在搜索结果 /
+最近文件 / 收藏 / 嵌套包场景下都跳错（嵌套包会甩到 cacheDir）。
+新增 `Pane.zipReturnStack` 记录包的归属链，与 `backStack` 分开 ——
+包内目录点击也会压 `backStack`，混用会导致「弹回自己」。
+
+**双「..」修复。** `loadZip` 加了一个正确父条目，`finishReload` 又无条件
+加了一个通用的；后者用 `new File("zip:///…").getParent()` 算出
+`zip:/storage/emulated/0` 这种非法路径，点进去是空列表。通用父条目现在
+只对真实路径与 `content://` 生效。
+
+### 页面转场（`1a727d9` + `5e5a549` + `27fe9fd`）
+
+对齐 AiCode 的 `PageMotion`（Material shared axis X）：
+
+```
+位移  容器宽的 25%，两页同向
+退场  260ms 滑走 + 90ms 快淡出
+入场  260ms 滑入 + 延迟 60ms 再淡入 200ms
+曲线  FastOutSlowIn
+```
+
+淡出快、淡入延后是避免重叠期混色发糊的关键，也是原实现「只动入场、
+出场直接 GONE」缺少的部分。
+
+用 `AnimatorSet` + `ObjectAnimator`：`ViewPropertyAnimator` 一个 View 只有
+一个 animator，位移与透明度无法用不同时长/延迟。不乘 `animScale` ——
+系统会按「动画时长缩放」自动缩放，再乘是双重缩放。
+
+`settingsEmbedContent` 从 `LinearLayout` 换成 `FrameLayout`：转场期间两页
+必须叠放，LinearLayout 会把新页排到下方（整屏窜动）。
+
+### 图标（`f7acdb4`）
+
+59 个图标换成 Material Symbols · Outlined（Apache-2.0）。原状态混着两套：
+`ic_folder` / `ic_settings` 是已归档的经典 Material Icons（实心），
+`ic_search` 是 Material Symbols（描边）。
+
+官方矢量图需三处适配：去 `tint`（会盖掉运行时 colorFilter）、
+`white → #FF000000`、补 XML 声明。规则固化在 `tools/fetch-icons.sh`，
+映射表 `tools/icon-map.txt`，约定见 `docs/ICON-PACK.md`。
+
+文档类型按 7 类细分（PDF / Word / Excel / PPT / 文本 / 代码 / 电子书），
+映射集中在 `util/DocIcons`，文件列表与编辑器抽屉共用。
+
+### 代码审查修复（`f159be1` + `280ec9b`）
+
+7 个子代理分区审查（God Class / 播放器 / 图片查看器 / 压缩包安全 /
+存储访问 / 文件列表 / UI 基建），配合 Lint 与 Manifest 检查，8 条严重问题
+修掉 6 条：
+
+| 问题 | 影响 |
+|---|---|
+| `java.nio.file` 在 API 23–25 抛 `NoClassDefFoundError` | 它是所有 catch 的统一出口 —— 兜底代码自己成了崩溃源 |
+| 编辑器草稿写完即被删 | 三处命名不一致（`.new` → 无扩展名 vs `.txt`），改到一半关掉必丢 |
+| 加密 zip 的 `ZipFile` 未关闭 | FD 泄漏，反复解压带密码包会耗尽 |
+| 磁盘缩略图缓存上限失效 | `diskBytesAcc` 只读不写，「超限」永不成立 |
+| 缩略图贴错行 | VH 复用未清 `setTag`，旧请求匹配到新行 |
+| `GalleryPaths` 首启空列表落盘 | 首次失败被固化成用户决策 |
+
+主线程阻塞移后台两处（字体预览读整份字体、zip 内视频解压）；
+图片查看器销毁时补上回收位图 / 注销回调 / 判 `isDestroyed`；
+原图档加 16MP 像素硬闸（`MAX_DECODE_PIXELS` 此前是无引用的死常量）。
+
+`boundQuality` 未按审查建议改成记录实际档位 —— 它参与「是否需要重解」
+的判定，记实际值会导致每次翻回都判定不一致而反复重解。
+
+### 其他
+
+- 调试内容统一到「调试工具」页（`daa19ad`），顺带修掉关于页崩溃日志
+  入口「调了方法却丢弃返回值」导致页面打不开的问题
+- DASH（`.mpd`）播放支持（`29d9df4`）
+- 异常分类体系 `diag/FsDiag` + 75 处静默吞异常替换（`3bae415` `aaf2c56`）
+- 读写队列分离（`1b7713d`）
+- 功能域索引 18 项 + 4 条维护禁忌（`6f00f54`）
+- 清理 31 处孤儿 Javadoc（`d805a66`）
+
+### 已知未处理
+
+- **内置 GitHub token**：`FeedbackSender` 硬编码了一枚有 issue 写权限的
+  token，混淆只是提高门槛。需先吊销，再改预填链接方案
+- **播放器状态机未接线**：`PlayerReducer` / `PlayerUiState` / `PlayerEvent`
+  零调用，`PlayerRenderer` 不存在；Activity 仍有 90 个可变字段
+- 压缩比防线只剩 4GB / 空闲空间 80% 的字节兜底
+- RAR 单条解出无配额
+- SAF 递归复制无环检测
+
 ## 1.0.7 — 2026-11-22（vc13）
 
 > 本轮以**视频播放器重构**为主线，同时做了全项目 lint 清算
