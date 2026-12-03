@@ -634,6 +634,9 @@ public class FileManagerModule extends HyVqModule {
      */
     private android.animation.Animator contentSwitchAnim;
 
+    /** 设置子页转场动画（与 contentSwitchAnim 同理，用于 cancel 上一轮） */
+    private android.animation.Animator settingsSwitchAnim;
+
     /**
      * 本窗格是否还没播过入场动画（每次冷启动只播一次）。
      *
@@ -8054,7 +8057,7 @@ public class FileManagerModule extends HyVqModule {
     /** 设置容器（内嵌在 contentWrap，与文件列表/终端同级） */
     private LinearLayout settingsEmbedView;
     /** 设置容器内滚动的 ScrollView（各设置页内容放这里） */
-    private LinearLayout settingsEmbedContent;
+    private android.widget.FrameLayout settingsEmbedContent;
     /** 嵌在共享顶栏里的设置标题 */
     private View topBarSettingsTitleView;
     private TextView settingsTopTitle;
@@ -8084,6 +8087,15 @@ public class FileManagerModule extends HyVqModule {
      */
     private void showInSettingsDialog(String title,
                                       java.util.function.Supplier<View> contentSupplier) {
+        showInSettingsDialog(title, contentSupplier, true);
+    }
+
+    /**
+     * @param forward true = 进入更深的子页（从右滑入），false = 返回上级（从左滑入）
+     */
+    private void showInSettingsDialog(String title,
+                                      java.util.function.Supplier<View> contentSupplier,
+                                      boolean forward) {
         if (contentWrapRef == null) return;
         // 每次进设置页先清空分组引用：settingsGroup 是实例字段，
         // 上一页留下的值会让「先加行、后加标题」的页面（如关于页）
@@ -8096,6 +8108,9 @@ public class FileManagerModule extends HyVqModule {
         // 从文件页 / 侧边栏直接调进来时 contentMode 还是 FILES，
         // 之前只切了内容 View，顶栏却停在文件态（面包屑 + 文件操作按钮），
         // 于是出现「顶栏看着像文件页、内容是设置页」的错位。
+        // 从文件页 / 相册页进来时，整块设置容器会自己滑入；
+        // 内部再动一次就是双重动画，所以只有已经处于 SETTINGS 时才做子页转场。
+        final boolean innerMotion = contentMode == ContentMode.SETTINGS;
         if (contentMode != ContentMode.SETTINGS) {
             setContentMode(ContentMode.SETTINGS);
         }
@@ -8113,12 +8128,9 @@ public class FileManagerModule extends HyVqModule {
             settingsEmbedView.setVisibility(View.GONE);
             android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
             sv.setFillViewport(true);
-            settingsEmbedContent = new LinearLayout(ctx);
+            settingsEmbedContent = new android.widget.FrameLayout(ctx);
             // 卡片外侧留白：设置行自身是 cardSurface 卡片，
             // 容器不给内边距的话卡片会顶到屏幕边缘，看不出「卡片」这个层次。
-            settingsEmbedContent.setOrientation(LinearLayout.VERTICAL);
-            settingsEmbedContent.setPadding(dp(8), dp(4), dp(8), dp(12));
-            settingsEmbedContent.setOrientation(LinearLayout.VERTICAL);
             int pad = dp(14);
             settingsEmbedContent.setPadding(pad, dp(8), pad, pad);
             sv.addView(settingsEmbedContent, new ViewGroup.LayoutParams(
@@ -8129,15 +8141,99 @@ public class FileManagerModule extends HyVqModule {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
-        // 换内容（淡入）
-        settingsEmbedContent.removeAllViews();
-        settingsEmbedContent.addView(v, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        settingsEmbedContent.setAlpha(0f);
-        settingsEmbedContent.animate().alpha(1f).setDuration(160).start();
+        // 换内容（整页左右平移）
+        swapSettingsPageWithMotion(v, forward, innerMotion);
 
         // 统一互斥切换（会隐藏终端、切顶栏、管底栏与 FAB）
         setContentMode(ContentMode.SETTINGS);
+    }
+
+    /**
+     * 设置子页整页转场：两页同向横移 + 错峰淡入淡出，规格与内容区切换一致。
+     *
+     * <p>设置页原先只有 alpha 0→1 的淡入，进子页和退回来长得一模一样，没有
+     * 方向感。改成与 contentMode 切换同一套：位移 25% 宽、退场 90ms 快淡出、
+     * 入场延迟 60ms 再淡入 200ms。</p>
+     *
+     * <p>容器必须是 FrameLayout：转场期间两页要叠放，LinearLayout 会把新页
+     * 排到旧页下方（页面向下窜一屏）。每个页面的根节点本身只有一个子 View，
+     * 所以换成 FrameLayout 不改变原有布局。</p>
+     *
+     * @param forward true = 进入更深的子页（从右滑入），false = 返回上级（从左滑入）
+     */
+    private void swapSettingsPageWithMotion(View newView, boolean forward, boolean animate) {
+        if (settingsEmbedContent == null || newView == null) return;
+        // 先停上一轮（若正在跑），否则两层会叠着动
+        if (settingsSwitchAnim != null) {
+            settingsSwitchAnim.cancel();
+            settingsSwitchAnim = null;
+        }
+        final android.widget.FrameLayout.LayoutParams lp =
+                new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+
+        final View outView = settingsEmbedContent.getChildCount() > 0
+                ? settingsEmbedContent.getChildAt(0) : null;
+
+        if (outView == null || !animate || animScale <= 0f) {
+            // 首次建页 / 系统关闭动画：直接换
+            settingsEmbedContent.removeAllViews();
+            newView.setAlpha(1f);
+            newView.setTranslationX(0f);
+            settingsEmbedContent.addView(newView, lp);
+            return;
+        }
+
+        int w = settingsEmbedContent.getWidth();
+        if (w <= 0) w = ctx.getResources().getDisplayMetrics().widthPixels;
+        final float dist = w * ANIM_MODE_SLIDE_FRACTION;
+        final androidx.interpolator.view.animation.FastOutSlowInInterpolator curve =
+                new androidx.interpolator.view.animation.FastOutSlowInInterpolator();
+
+        // 新页叠在上面（FrameLayout 后加的在上）
+        newView.setAlpha(0f);
+        newView.setTranslationX(forward ? dist : -dist);
+        settingsEmbedContent.addView(newView, lp);
+
+        java.util.List<android.animation.Animator> anims = new java.util.ArrayList<>(4);
+
+        // 退场：同向滑走 + 快速淡出
+        android.animation.ObjectAnimator ox = android.animation.ObjectAnimator.ofFloat(
+                outView, "translationX", 0f, forward ? -dist : dist);
+        ox.setDuration(ANIM_MODE_SWITCH);
+        ox.setInterpolator(curve);
+        android.animation.ObjectAnimator oa = android.animation.ObjectAnimator.ofFloat(
+                outView, "alpha", 1f, 0f);
+        oa.setDuration(ANIM_MODE_FADE_OUT);
+        anims.add(ox);
+        anims.add(oa);
+
+        // 入场：从反方向滑入 + 延迟淡入
+        android.animation.ObjectAnimator ix = android.animation.ObjectAnimator.ofFloat(
+                newView, "translationX", newView.getTranslationX(), 0f);
+        ix.setDuration(ANIM_MODE_SWITCH);
+        ix.setInterpolator(curve);
+        android.animation.ObjectAnimator ia = android.animation.ObjectAnimator.ofFloat(
+                newView, "alpha", 0f, 1f);
+        ia.setDuration(ANIM_MODE_FADE_IN);
+        ia.setStartDelay(ANIM_MODE_FADE_IN_DELAY);
+        anims.add(ix);
+        anims.add(ia);
+
+        android.animation.AnimatorSet set = new android.animation.AnimatorSet();
+        set.playTogether(anims);
+        set.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                settingsSwitchAnim = null;
+                // 旧页在动画结束后才移除：提前移除会让退场位移看不见
+                if (outView.getParent() == settingsEmbedContent) {
+                    settingsEmbedContent.removeView(outView);
+                }
+            }
+        });
+        settingsSwitchAnim = set;
+        set.start();
     }
 
     /**
@@ -8171,7 +8267,7 @@ public class FileManagerModule extends HyVqModule {
         settingsGroup = null;
 
         settingsEmbedContent.removeAllViews();
-        settingsEmbedContent.addView(v, new LinearLayout.LayoutParams(
+        settingsEmbedContent.addView(v, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 恢复滚动位置（放在 layout 之后，否则 ScrollView 还没测量完）
@@ -8243,7 +8339,7 @@ public class FileManagerModule extends HyVqModule {
         //   ② currentSettingsPage 为空 → 顶栏图标回到面包键（主页层级），
         //      而不是返回键。之前传 "设置" 导致从子页回来仍判为非空，
         //      图标停在返回键，点它又调用 showSettingsPage —— 表现为「返回到了设置页」。
-        showInSettingsDialog("", this::buildSettingsRoot);
+        showInSettingsDialog("", this::buildSettingsRoot, false);
     }
 
     /** 薄包装：以独立弹窗打开（保持既有调用点兼容） */
