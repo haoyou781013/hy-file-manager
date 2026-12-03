@@ -5418,7 +5418,6 @@ public class FileManagerModule extends HyVqModule {
         int depth = com.aliya.hyfilemgr.gallery.GalleryPaths.loadDepth(ctx);
         addInfoRow(box, "扫描路径与深度",
                 pathCount + " 个路径 · 深度 " + depth + " 层", true, v -> {
-                    hideSettingsDialog();
                     showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
                 });
 
@@ -5486,7 +5485,6 @@ public class FileManagerModule extends HyVqModule {
                     active, v -> {
                         com.aliya.hyfilemgr.gallery.GalleryPaths.saveDepth(ctx, depth);
                         UiKit.toast(ctx, "扫描深度设为 " + depth + " 层");
-                        hideSettingsDialog();
                         showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
                     });
         }
@@ -5509,7 +5507,6 @@ public class FileManagerModule extends HyVqModule {
                     true, v -> {
                         com.aliya.hyfilemgr.gallery.GalleryPaths.add(ctx, qp[1]);
                         UiKit.toast(ctx, "已添加 " + qp[0]);
-                        hideSettingsDialog();
                         showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
                     });
         }
@@ -5547,7 +5544,6 @@ public class FileManagerModule extends HyVqModule {
                 false, v -> {
                     com.aliya.hyfilemgr.gallery.GalleryPaths.resetToDefaults(ctx);
                     UiKit.toast(ctx, "已恢复默认路径");
-                    hideSettingsDialog();
                     showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
                 });
 
@@ -6515,7 +6511,6 @@ public class FileManagerModule extends HyVqModule {
 
     /** 重建存储管理页（清理完刷新用） */
     private void refreshStoragePage() {
-        hideSettingsDialog();
         showInSettingsDialog("存储管理", this::buildStorageManager);
     }
 
@@ -9382,7 +9377,6 @@ public class FileManagerModule extends HyVqModule {
                     //noinspection ResultOfMethodCallIgnored
                     old.delete();
                 }
-                hideSettingsDialog();
                 showInSettingsDialog("文件管理主题", this::buildFileManagerTheme);
                 UiKit.toast(ctx, "已移除，改用全局背景图");
             }));
@@ -10053,7 +10047,6 @@ public class FileManagerModule extends HyVqModule {
                     persistState();
                     applyBackground();
                     applyFmThemeToAdapters();
-                    hideSettingsDialog();
                     showInSettingsDialog("文件管理主题", this::buildFileManagerTheme);
                     UiKit.toast(ctx, fmThemeOn ? "文件管理主题已启用" : "已恢复跟随全局");
                 });
@@ -10143,7 +10136,6 @@ public class FileManagerModule extends HyVqModule {
                             persistState();
                             applyFmThemeToAdapters();
                             UiKit.dismissWithAnim(d);
-                            hideSettingsDialog();
                             showInSettingsDialog("文件管理主题", this::buildFileManagerTheme);
                         }));
             }
