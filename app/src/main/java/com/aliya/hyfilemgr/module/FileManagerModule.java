@@ -9462,7 +9462,8 @@ public class FileManagerModule extends HyVqModule {
                     if (detached) return;
                     java.io.File up = new java.io.File(curPath[0]).getParentFile();
                     if (up != null) {
-                        listBox.addView(buildSimpleRow("⬆ 上级目录", up.getAbsolutePath(), v -> {
+                        listBox.addView(buildIconRow(R.drawable.ic_arrow_upward,
+                                "上级目录", up.getAbsolutePath(), v -> {
                             curPath[0] = up.getAbsolutePath();
                             reload[0].run();
                         }));
@@ -9483,14 +9484,18 @@ public class FileManagerModule extends HyVqModule {
                     }
                     for (String it : dirs) {
                         String[] p = it.split("\u0000", 2);
-                        listBox.addView(buildSimpleRow("📁 " + p[0], "目录", v -> {
+                        listBox.addView(buildIconRow(R.drawable.ic_folder, p[0], "目录", v -> {
                             curPath[0] = p[1];
                             reload[0].run();
                         }));
                     }
                     for (String it : files) {
                         String[] p = it.split("\u0000", 2);
-                        listBox.addView(buildSimpleRow("📄 " + p[0], "点击编辑", v -> {
+                        // 文本类按扩展名给图标（md / txt / json 各不相同），未知回退通用文档
+                        int docIcon = com.aliya.hyfilemgr.util.DocIcons.iconRes(p[0]);
+                        listBox.addView(buildIconRow(
+                                docIcon != 0 ? docIcon : R.drawable.ic_doc,
+                                p[0], "点击编辑", v -> {
                             UiKit.dismissWithAnim(d);
                             openTextEditor(new java.io.File(p[1]));
                         }));
@@ -9555,7 +9560,8 @@ public class FileManagerModule extends HyVqModule {
                     // 返回上级
                     File up = new File(curPath[0]).getParentFile();
                     if (up != null) {
-                        listBox.addView(buildSimpleRow("⬆ 上级目录", up.getAbsolutePath(), v -> {
+                        listBox.addView(buildIconRow(R.drawable.ic_arrow_upward,
+                                "上级目录", up.getAbsolutePath(), v -> {
                             curPath[0] = up.getAbsolutePath();
                             reload[0].run();
                         }));
@@ -9571,8 +9577,9 @@ public class FileManagerModule extends HyVqModule {
                     }
                     for (String[] it : items) {
                         final boolean isDir = "d".equals(it[2]);
-                        listBox.addView(buildSimpleRow(
-                                (isDir ? "📁 " : "🖼 ") + it[0],
+                        listBox.addView(buildIconRow(
+                                isDir ? R.drawable.ic_folder : R.drawable.ic_img,
+                                it[0],
                                 isDir ? null : it[1], v -> {
                                     if (isDir) {
                                         curPath[0] = it[1];
@@ -15722,31 +15729,40 @@ public class FileManagerModule extends HyVqModule {
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(UiKit.sectionHeader(ctx,
                 "“" + kw + "” 结果：" + results.size() + " 项"));
-        final ListView lv = new ListView(ctx);
-        final java.util.List<String> labels = new ArrayList<>();
-        for (FileEntry e : results) {
-            labels.add((e.isDir() ? "📁 " : "📄 ") + e.name + "\n" + e.path);
-        }
-        lv.setAdapter(textListAdapter(labels, null));
-        box.addView(lv, new LinearLayout.LayoutParams(
+        // 用图标行而不是纯文本 ListView：与其余选择器保持同一套矢量图标
+        ScrollView sv = new ScrollView(ctx);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(col);
+        box.addView(sv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
+
         LinearLayout btns = new LinearLayout(ctx);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         btns.setGravity(Gravity.END);
         box.addView(btns);
         final android.app.Dialog dialog = UiKit.glassDialog(ctx, box);
         btns.addView(textButton("关闭", v -> dialog.dismiss()));
-        lv.setOnItemClickListener((p, v, pos, id) -> {
-            FileEntry e = results.get(pos);
-            dialog.dismiss();
+
+        for (final FileEntry e : results) {
+            int iconRes;
             if (e.isDir()) {
-                active.navPrev = active.path;
-                active.path = e.path;
-                reload(active);
+                iconRes = R.drawable.ic_folder;
             } else {
-                openFile(AccessRouter.fileOf(e));
+                int doc = com.aliya.hyfilemgr.util.DocIcons.iconRes(e.name);
+                iconRes = doc != 0 ? doc : R.drawable.ic_file;
             }
-        });
+            col.addView(buildIconRow(iconRes, e.name, e.path, v -> {
+                dialog.dismiss();
+                if (e.isDir()) {
+                    active.navPrev = active.path;
+                    active.path = e.path;
+                    reload(active);
+                } else {
+                    openFile(AccessRouter.fileOf(e));
+                }
+            }));
+        }
         dialog.show();
     }
 
@@ -17582,7 +17598,7 @@ public class FileManagerModule extends HyVqModule {
                         int count = countFiles(child);
                         total[0] += size;
                         results.add(new String[]{child.getName(), FileOps.formatSize(size), String.valueOf(count),
-                                child.isDirectory() ? "📁" : "📄"});
+                                child.isDirectory() ? "d" : "f"});
                     }
                 }
             } catch (Throwable t) {
@@ -17677,10 +17693,20 @@ public class FileManagerModule extends HyVqModule {
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
             row.setPadding(dp(8), dp(6), dp(8), dp(6));
 
-            TextView icon = new TextView(ctx);
-            icon.setText(item[3]);
-            icon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-            row.addView(icon);
+            // 图标：目录用文件夹，文件按扩展名给文档图标，未知回退通用文档
+            int iconRes;
+            if ("d".equals(item[3])) {
+                iconRes = R.drawable.ic_folder;
+            } else {
+                int doc = com.aliya.hyfilemgr.util.DocIcons.iconRes(item[0]);
+                iconRes = doc != 0 ? doc : R.drawable.ic_doc;
+            }
+            android.widget.ImageView icon = new android.widget.ImageView(ctx);
+            icon.setImageResource(iconRes);
+            icon.setColorFilter(UiKit.color(ctx,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant));
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+            row.addView(icon, iLp);
 
             TextView name = new TextView(ctx);
             name.setText(item[0]);
@@ -17738,10 +17764,19 @@ public class FileManagerModule extends HyVqModule {
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
 
-            TextView icon = new TextView(ctx);
-            icon.setText(exists ? "📄" : "❌");
-            icon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-            row.addView(icon);
+            // 图标：文件按扩展名给（图片/视频/文档各自区分），已不存在的用问号提示
+            int recentIcon;
+            if (!exists) {
+                recentIcon = R.drawable.ic_info;
+            } else {
+                int doc = com.aliya.hyfilemgr.util.DocIcons.iconRes(f.getName());
+                recentIcon = doc != 0 ? doc : R.drawable.ic_file;
+            }
+            android.widget.ImageView icon = new android.widget.ImageView(ctx);
+            icon.setImageResource(recentIcon);
+            icon.setColorFilter(UiKit.color(ctx,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant));
+            row.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
 
             LinearLayout textCol = new LinearLayout(ctx);
             textCol.setOrientation(LinearLayout.VERTICAL);
