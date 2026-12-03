@@ -683,6 +683,14 @@ public class FileManagerModule extends HyVqModule {
         final java.util.Deque<String> backStack = new java.util.ArrayDeque<>();
         /** ⭐ 底部栏：前进历史栈（后退时把当前路径压到这里，前进时弹回） */
         final java.util.Deque<String> fwdStack = new java.util.ArrayDeque<>();
+        /**
+         * 进入压缩包前的路径栈（支持嵌套包）。
+         *
+         * <p>为什么不复用 backStack：包内目录点击走 navigateTo 也会压栈，
+         * 退出包根若直接从 backStack 弹，会先弹回包内目录形成循环。
+         * 两者语义不同：backStack 是「跨目录的浏览历史」，这里是「包的归属链」。</p>
+         */
+        final java.util.Deque<String> zipReturnStack = new java.util.ArrayDeque<>();
 
         Pane(String path) {
             this.path = path;
@@ -2659,6 +2667,13 @@ public class FileManagerModule extends HyVqModule {
         if (p == null || newPath == null || newPath.equals(p.path)) return;
         pushHistory(p.backStack, p.path);
         p.fwdStack.clear();          // 新分支，清空前进栈
+        // 离开压缩包（目标不再是 zip://）→ 清空包的归属链。
+        // 否则从侧边栏 / 搜索 / 底部导航跳出后，残留的返回点会让
+        // 下次进入另一个包时「退出」被带到旧位置。
+        if (p.path != null && p.path.startsWith(ArchivePaths.PREFIX_ZIP)
+                && !newPath.startsWith(ArchivePaths.PREFIX_ZIP)) {
+            p.zipReturnStack.clear();
+        }
         p.path = newPath;
         // 翻目录不用 stagger（那是给「新表面」的），改用整体交叉淡化
         p.staggerPending = false;
@@ -2980,7 +2995,28 @@ public class FileManagerModule extends HyVqModule {
                     reload(active);
                     return true;
                 }
-                // 包根 → 退出预览，回到压缩包所在目录
+                // 包根 → 回到「进入压缩包前」的位置。
+                //
+                // 不能直接退回 zip.getParent()：从搜索结果 / 最近文件 / 收藏 /
+                // 嵌套包进入时，物理父目录与用户实际来处不是一回事；
+                // 嵌套包的 getParent() 甚至会把人甩到 cacheDir。
+                if (!active.zipReturnStack.isEmpty()) {
+                    String back = active.zipReturnStack.pop();
+                    // 包内导航（navigateTo）在 backStack 里留下了一堆 zip:// 项，
+                    // 不清掉的话，下次在该目录按后退会又钻回包里。
+                    // 用迭代器而非 removeIf：Collection.removeIf 是 API 24+，
+                    // minSdk 23 上调它会 NoSuchMethodError。
+                    java.util.Iterator<String> it = active.backStack.iterator();
+                    while (it.hasNext()) {
+                        String s = it.next();
+                        if (s != null && s.startsWith(ArchivePaths.PREFIX_ZIP)) it.remove();
+                    }
+                    active.fwdStack.clear();
+                    active.path = back;
+                    reload(active);
+                    return true;
+                }
+                // 无记录（深链 / 恢复态进入）：退回压缩包所在目录
                 File zf = new File(parts[0]);
                 String dir = zf.getParent();
                 active.path = dir == null
@@ -16741,6 +16777,13 @@ public class FileManagerModule extends HyVqModule {
     }
 
     private void enterZip(String zipPath) {
+        // 记下「进入压缩包前」的位置。退出包根时要回到这里，
+        // 而不是简单退回压缩包的物理父目录 —— 从搜索结果、最近文件、
+        // 收藏、侧边栏跳转进来时，两者并不是同一个位置。
+        if (active != null) {
+            active.zipReturnStack.push(active.path);
+            active.fwdStack.clear();   // 新分支，清空前进栈
+        }
         active.path = ArchivePaths.PREFIX_ZIP + zipPath + "/";
         reload(active);
     }
@@ -17099,6 +17142,11 @@ public class FileManagerModule extends HyVqModule {
                 if (fErr != null) {
                     UiKit.alert(ctx, "展开失败：" + fErr);
                 } else {
+                    // 嵌套包：同样记下来处（它可能是外层包的某个目录）
+                    if (active != null) {
+                        active.zipReturnStack.push(active.path);
+                        active.fwdStack.clear();
+                    }
                     active.path = ArchivePaths.PREFIX_ZIP + fPath + "/";
                     reload(active);
                 }
