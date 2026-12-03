@@ -590,6 +590,8 @@ public class FileManagerModule extends HyVqModule {
     private static final int ANIM_DIR_FADE_OUT = 90;
     /** 文件 ↔ 设置 内容区切换时长 */
     private static final int ANIM_MODE_SWITCH = 180;
+    /** 内容区切换的横向位移距离（dp）。统一在此调参，不要在分支里写魔法数 */
+    private static final int ANIM_MODE_SHIFT_DP = 24;
     /**
      * 底部功能栏高度。
      *
@@ -8578,6 +8580,49 @@ public class FileManagerModule extends HyVqModule {
      * 关设置后终端又从 contentWrap 移除但未重新加入，出现
      * 「两个视图同显」或「屏幕全空」。集中到一个方法避免再漏。</p>
      */
+    /**
+     * 把视图复位到「未显示」：取消进行中的动画，清掉 alpha/位移残值。
+     *
+     * <p>必须 cancel + 复位：若不取消，上一次切页的动画还在跑，
+     * 又把这个视图设成 GONE，动画继续往已隐藏的视图插帧，白耗 GPU；
+     * 若不复位，下次显示会带着上次的 alpha=0 或位移，出现闪一下。</p>
+     */
+    private void resetViewToHidden(View v) {
+        v.animate().cancel();
+        v.setVisibility(View.GONE);
+        v.setAlpha(1f);
+        v.setTranslationX(0f);
+        v.setTranslationY(0f);
+    }
+
+    /**
+     * 内容区进入动画：从一侧滑入 + 淡入。
+     *
+     * @param fromRight true 从右侧进入（进设置/相册），false 从左侧进入（回文件列表）
+     * @param animate   false 时直接落到终态（首次进入、或系统关闭动画）
+     */
+    private void animateContentViewIn(View v, boolean fromRight, boolean animate) {
+        v.animate().cancel();
+        v.setVisibility(View.VISIBLE);
+        if (!animate || animScale <= 0f) {
+            v.setAlpha(1f);
+            v.setTranslationX(0f);
+            return;
+        }
+        v.setAlpha(0f);
+        v.setTranslationX(dp(fromRight ? ANIM_MODE_SHIFT_DP : -ANIM_MODE_SHIFT_DP));
+        // 时长不乘 animScale：ViewPropertyAnimator 的时长由系统按
+        // 「动画时长缩放」自动缩放，这里再乘一次会双重缩放。
+        // animScale 只用来判零（上面那个 animScale <= 0f 分支）。
+        v.animate().alpha(1f).translationX(0f)
+                .setDuration(ANIM_MODE_SWITCH)
+                // Material 标准减速曲线（起步快、收尾慢，与系统转场一致）。
+                // 原来用 DecelerateInterpolator，它是匀减速，收尾偏生硬。
+                .setInterpolator(new androidx.interpolator.view.animation
+                        .FastOutSlowInInterpolator())
+                .start();
+    }
+
     private void setContentMode(ContentMode target) {
         if (target == null) return;
         ContentMode prev = contentMode;
@@ -8587,45 +8632,28 @@ public class FileManagerModule extends HyVqModule {
         boolean settingsVisible = target == ContentMode.SETTINGS;
         boolean galleryVisible = target == ContentMode.GALLERY;
 
-        // ── 内容区切换：加过渡 ──
-        // 旧实现直接 VISIBLE/GONE，切设置页和返回文件列表都是"啪"一下换掉。
-        // 现在：进来的一层从「淡+轻微位移」到正常，出去的直接隐藏。
-        // 不用同时双向动画 —— 两层叠加时如果都做 alpha，中间会出现
-        // 两页半透明重叠的糊状帧，比硬切还难看。
+        // ── 内容区切换 ──
         //
-        // ⚠ 这里不靠 prev 推断「该隐藏谁」。早前版本写的是
-        //   outView = fileVisible ? (prev==SETTINGS ? settingsEmbedView : ...) : ...
-        // 一旦 prev 与实际可见性不同步（例如从 GALLERY 直接回 FILES、或
-        // 某次切换没走本方法），就会漏隐藏一层 —— 表现为「文件列表嵌在设置项
-        // 下方且点不动」（设置页仍在 contentWrap 里叠着，拦截了触摸）。
-        // 现在改为：**三个视图里非目标的一律隐藏**，幂等且不依赖历史状态。
+        // 分三步，职责单一：
+        //   1. resetViewToHidden：三个视图里非目标的一律复位并隐藏
+        //   2. animateContentViewIn：目标视图滑入淡入
+        //   3. 下面同步顶栏/底栏（与过渡无关，不放进动画方法里）
+        //
+        // ⚠ 不靠 prev 推断「该隐藏谁」。早前版本按 prev 分支隐藏，
+        // 一旦 prev 与实际可见性不同步（从 GALLERY 直接回 FILES、或
+        // 某次切换没走本方法），就会漏隐藏一层 —— 表现为「文件列表嵌在
+        // 设置页下方且点不动」。现在「非目标一律隐藏」，幂等且不依赖历史。
         final View inView = fileVisible ? fileContentView
                 : (settingsVisible ? settingsEmbedView : galleryEmbedView);
         final View[] allViews = {fileContentView, settingsEmbedView, galleryEmbedView};
         for (View v : allViews) {
             if (v == null || v == inView) continue;
-            v.animate().cancel();
-            v.setVisibility(View.GONE);
-            v.setAlpha(1f);
-            v.setTranslationX(0f);
-            v.setTranslationY(0f);
+            resetViewToHidden(v);
         }
         if (inView != null) {
-            inView.animate().cancel();
-            inView.setVisibility(View.VISIBLE);
-            if (animScale > 0f && prev != target) {
-                // 设置/相册页从右侧轻滑入，文件列表从左侧轻滑入 —— 有方向感
-                final boolean toSub = settingsVisible || galleryVisible;
-                inView.setAlpha(0f);
-                inView.setTranslationX(dp(toSub ? 24 : -24));
-                inView.animate().alpha(1f).translationX(0f)
-                        .setDuration(ANIM_MODE_SWITCH)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                        .start();
-            } else {
-                inView.setAlpha(1f);
-                inView.setTranslationX(0f);
-            }
+            // 设置/相册页从右侧滑入，文件列表从左侧滑入 —— 给用户方向感
+            animateContentViewIn(inView, settingsVisible || galleryVisible,
+                    prev != target);
         }
 
         // 底部两栏与 FAB 只在文件模式显示
