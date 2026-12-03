@@ -44,6 +44,8 @@ import com.aliya.hyfilemgr.access.AccessRouter;
 import com.aliya.hyfilemgr.access.AccessUtil;
 import com.aliya.hyfilemgr.access.FileEntry;
 import com.aliya.hyfilemgr.access.SafStrategy;
+import com.aliya.hyfilemgr.editor.EditorDraftStore;
+import com.aliya.hyfilemgr.editor.EditorTabState;
 import com.aliya.hyfilemgr.filemgr.FileListAdapter;
 import com.aliya.hyfilemgr.filemgr.FileOps;
 import com.aliya.hyfilemgr.module.HyVqModule;
@@ -236,35 +238,16 @@ public class FileManagerModule extends HyVqModule {
     //  打开保留参考：标签列表持久化到 SharedPreferences，下次打开编辑器自动恢复 ──
     /** 编辑器标签页状态：文件/内容/已存内容/脏标记/编码/行尾符/撤销重做栈（对齐 ZeroTermux EditorTab）
      *  2026-08-17 升级：encoding 可变（编码选择保存）、lineEnding（LF/CRLF）、undo/redo 快照栈 */
-    private static final class EditorTabState {
-        final File file;
-        /** ⭐ v2.8.0 Root 编辑：非空表示这是 root 文件的缓存副本，保存后需写回该真实路径 */
-        final String rootTarget;
-        String content;
-        String savedContent;
-        boolean dirty;
-        String encoding;
-        String lineEnding; // "LF" | "CRLF"
-        final java.util.ArrayList<String> undoStack = new java.util.ArrayList<>();
-        final java.util.ArrayList<String> redoStack = new java.util.ArrayList<>();
-
-        EditorTabState(File file, String content, String encoding) {
-            this(file, content, encoding, null);
-        }
-
-        EditorTabState(File file, String content, String encoding, String rootTarget) {
-            this.file = file;
-            this.rootTarget = rootTarget;
-            this.content = content;
-            this.savedContent = content;
-            this.dirty = false;
-            this.encoding = encoding;
-            this.lineEnding = content.contains("\r\n") ? "CRLF" : "LF";
-        }
-    }
-
     /** 编辑器标签列表（打开保留：关闭编辑器时持久化路径，下次打开恢复） */
     private final List<EditorTabState> editorTabs = new ArrayList<>();
+
+    /** 编辑器标签与草稿的持久化（从本类抽出的第一块，见 editor 包） */
+    private EditorDraftStore draftStore;
+
+    private EditorDraftStore draftStore() {
+        if (draftStore == null) draftStore = new EditorDraftStore(ctx);
+        return draftStore;
+    }
     /** 当前激活标签 */
     private EditorTabState currentEditTab = null;
     /** 编辑器对话框与控件（ensureEditorDialog 构建，会话内复用） */
@@ -289,10 +272,6 @@ public class FileManagerModule extends HyVqModule {
     private File editorDrawerDir = null;
     private LinearLayout editorDrawerList = null;
     private TextView editorDrawerPath = null;
-    /** 标签路径列表持久化 key（打开保留） */
-    private static final String EDITOR_PREF_TABS = "editor_tabs";
-    /** 编辑器草稿的元数据（内容本身存在 files/editor_drafts/ 下） */
-    private static final String EDITOR_PREF_DRAFTS = "editor_drafts_meta";
     /**
      * 内置编辑器能打开的单文件大小上限。
      *
@@ -853,34 +832,9 @@ public class FileManagerModule extends HyVqModule {
         final java.util.List<EditorTabState> snapshot = new ArrayList<>(editorTabs);
         new Thread(() -> {
             try {
-                File dir = draftDir();
-                if (dir == null) return;
-                org.json.JSONArray meta = new org.json.JSONArray();
-                int idx = 0;
-                for (EditorTabState t : snapshot) {
-                    if (!t.dirty || t.content == null) continue;
-                    File f = new File(dir, "draft_" + idx + ".new");
-                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(f)) {
-                        fos.write(t.content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    }
-                    org.json.JSONObject o = new org.json.JSONObject();
-                    o.put("i", idx);
-                    o.put("path", t.rootTarget != null ? t.rootTarget : t.file.getAbsolutePath());
-                    o.put("root", t.rootTarget != null);
-                    o.put("enc", t.encoding == null ? "UTF-8" : t.encoding);
-                    o.put("le", t.lineEnding == null ? "LF" : t.lineEnding);
-                    meta.put(o);
-                    idx++;
-                }
-                for (File f : dir.listFiles()) {
-                    if (f.getName().endsWith(".new")) {
-                        String nm = f.getName();
-                        // 去 .new 后必须补 .txt，与 restoreEditorDrafts 的读取名一致
-                        //noinspection ResultOfMethodCallIgnored
-                        f.renameTo(new File(dir, nm.substring(0, nm.length() - 4) + ".txt"));
-                    }
-                }
-                fmPrefs().edit().putString(EDITOR_PREF_DRAFTS, meta.toString()).commit();
+                // 走同一份实现：先前这里手写了一遍写盘 + 改名，
+                // 与 saveDrafts 重复且曾经一起错过命名。
+                draftStore().saveDrafts(snapshot);
             } catch (Throwable t) {
                 android.util.Log.w("HyEditor", "onPause draft save failed", t);
             }
@@ -12735,213 +12689,51 @@ public class FileManagerModule extends HyVqModule {
 
     /** 清空所有草稿（文件 + meta）。用户选「放弃修改」时调用。 */
     private void clearEditorDrafts() {
-        try {
-            File dir = draftDir();
-            if (dir != null) {
-                File[] fs = dir.listFiles();
-                if (fs != null) {
-                    for (File f : fs) {
-                        //noinspection ResultOfMethodCallIgnored
-                        f.delete();
-                    }
-                }
-            }
-            fmPrefs().edit().remove(EDITOR_PREF_DRAFTS).commit();
-        } catch (Throwable t) {
-            android.util.Log.w("HyEditor", "clearEditorDrafts failed", t);
-        }
+        draftStore().clearAll();
     }
 
     private File draftDir() {
-        File d = new File(ctx.getFilesDir(), "editor_drafts");
-        if (!d.exists() && !d.mkdirs()) return null;
-        return d;
+        // 存储管理页统计草稿目录大小时用；实际路径由 store 决定
+        return draftStore().draftDir();
     }
 
     /**
      * 把有未保存修改的标签写成草稿。
      *
-     * <p><b>为什么不写 SharedPreferences</b>：单个 editor_tabs 的 JSON
-     * 已经在存路径列表，再塞完整文本会让一个 2MB 文件撑爆 prefs
-     * （Android 对 SharedPreferences 没有硬限制，但全量重写 xml 的代价
-     * 随大小线性上升，几百 KB 就开始明显卡）。草稿走文件系统。</p>
-     *
-     * <p>文件名用「序号」而不是路径 hash：恢复时靠 meta 里的 order 对上，
-     * 避免路径 hash 碰撞（这个项目已经在缩略图缓存上踩过 32 位碰撞的坑）。</p>
+     * <p>实现见 {@link EditorDraftStore#saveDrafts}：原子写入（先写 .new、
+     * 全批成功后再改名）与残留清理都在那边。这里只负责把失败告诉用户 ——
+     * 静默失败代价很大：用户以为「关掉再打开还在」，实际内容随 editorTabs 一起没了。</p>
      */
     private void saveEditorDrafts() {
-        File dir = draftDir();
-        if (dir == null) return;
-        try {
-            // ⚠️ 顺序很重要：**先写新草稿，全部写成功后再删旧的**。
-            //
-            // 旧实现先删光旧草稿再写新的 —— 若删完、写完第 1 个文件后进程被杀，
-            // 草稿就只剩 1 个，其余标签的内容全没了。等于「为了防丢反而制造丢失」。
-            //
-            // 现在每个草稿写到 draft_<i>.new，写完整批后才把 .new 改名为正式名，
-            // 最后才删不认识的残留文件。任一步崩溃，上一轮的草稿仍然完整。
-            org.json.JSONArray meta = new org.json.JSONArray();
-            int idx = 0;
-            java.util.List<File> written = new java.util.ArrayList<>();
-            for (EditorTabState t : editorTabs) {
-                if (!t.dirty || t.content == null) continue;
-                File f = new File(dir, "draft_" + idx + ".new");
-                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(f)) {
-                    fos.write(t.content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                }
-                written.add(f);
-                org.json.JSONObject o = new org.json.JSONObject();
-                o.put("i", idx);
-                // 原文件绝对路径（root 标签记其 rootTarget）
-                o.put("path", t.rootTarget != null ? t.rootTarget : t.file.getAbsolutePath());
-                o.put("root", t.rootTarget != null);
-                o.put("enc", t.encoding == null ? "UTF-8" : t.encoding);
-                o.put("le", t.lineEnding == null ? "LF" : t.lineEnding);
-                meta.put(o);
-                idx++;
-            }
-            // 本批全部写完 → 改名为正式文件（同目录 rename，原子）
-            //
-            // 目标名必须带 .txt：下方清理只保留 draft_<k>.txt，
-            // restoreEditorDrafts 也只读 .txt。早前这里去掉了 .new 却没补 .txt，
-            // 写出的是 draft_0（无扩展名）—— 刚写完就被当成「不认识的文件」删掉，
-            // 恢复端也永远找不到。等于草稿功能整体失效。
-            for (File f : written) {
-                String nm = f.getName();
-                File dst = new File(dir, nm.substring(0, nm.length() - 4) + ".txt");
-                if (!f.renameTo(dst)) {
-                    // rename 失败（罕见：ENOSPC / 权限）。保留 .new 不删 ——
-                    // 旧实现无视返回值，后面的清理会把 .new 一并删掉，
-                    // 等于「刚写好的草稿被自己删了」。恢复端会读 .new 兜底。
-                    android.util.Log.w("HyEditor", "rename failed: " + nm);
-                }
-            }
-            // 删掉不属于本批的残留（上一轮多出来的 draft_N）
-            File[] left = dir.listFiles();
-            if (left != null) {
-                for (File f : left) {
-                    String nm = f.getName();
-                    if (nm.endsWith(".new")) {
-                        // 保留：可能是 rename 失败的兜底文件，恢复端会读它。
-                        // 只清理「本批没写过」的 .new（序号 >= idx）
-                        String stem = nm.substring(0, nm.length() - 4);
-                        boolean inBatch = false;
-                        for (int k = 0; k < idx; k++) {
-                            if (stem.equals("draft_" + k)) { inBatch = true; break; }
-                        }
-                        if (!inBatch) {
-                            //noinspection ResultOfMethodCallIgnored
-                            f.delete();
-                        }
-                        continue;
-                    }
-                    boolean keep = false;
-                    for (int k = 0; k < idx; k++) {
-                        if (nm.equals("draft_" + k + ".txt")) { keep = true; break; }
-                    }
-                    if (!keep) {
-                        //noinspection ResultOfMethodCallIgnored
-                        f.delete();
-                    }
-                }
-            }
-            fmPrefs().edit().putString(EDITOR_PREF_DRAFTS, meta.toString()).commit();
-            // ⚠️ renameTo 失败必须保留 .new，不能让后面的清理把它删掉
-        } catch (Throwable t) {
-            android.util.Log.w("HyEditor", "saveEditorDrafts failed", t);
-            // 静默失败在这里代价很大：用户以为「关掉再打开还在」，
-            // 实际内存里的内容随 editorTabs 一起没了。必须让用户知道。
-            final String why = msgOf(t);
-            handler.post(() -> UiKit.toast(ctx, "未保存的修改备份失败：" + why));
+        String err = draftStore().saveDrafts(editorTabs);
+        if (err != null) {
+            handler.post(() -> UiKit.toast(ctx, "未保存的修改备份失败：" + err));
         }
     }
 
-    /**
-     * 恢复草稿：把草稿内容套回对应标签。
-     *
-     * <p>只在 {@code restoreEditorTabs} 之后调用，按 path 匹配已恢复的标签；
-     * 匹配不上（文件被删/改名）就跳过 —— 不新建标签，避免造出幽灵条目。</p>
-     */
+    /** 恢复草稿；实现见 {@link EditorDraftStore#restoreDrafts} */
     private void restoreEditorDrafts() {
-        String json = fmPrefs().getString(EDITOR_PREF_DRAFTS, "");
-        if (json.isEmpty()) return;
-        File dir = draftDir();
-        if (dir == null) return;
-        int restored = 0;
-        try {
-            org.json.JSONArray meta = new org.json.JSONArray(json);
-            for (int i = 0; i < meta.length(); i++) {
-                org.json.JSONObject o = meta.getJSONObject(i);
-                String path = o.optString("path", "");
-                if (path.isEmpty()) continue;
-                File draft = new File(dir, "draft_" + o.optInt("i", -1) + ".txt");
-                // rename 失败时会保留 .new（见 saveEditorDrafts），这里兼顾：
-                // 旧注释写了「恢复端会读 .new 兜底」，但代码从未实现。
-                if (!draft.isFile()) {
-                    File pending = new File(dir, "draft_" + o.optInt("i", -1) + ".new");
-                    if (pending.isFile()) draft = pending;
-                    else continue;
-                }
-                // 不能因 length()==0 跳过：0 字节草稿 = 用户把内容全删了，
-                // 是合法状态。跳过等于把「清空」当没发生过，用户重开会看到原文。
-                String text;
-                try (java.io.FileInputStream fis = new java.io.FileInputStream(draft)) {
-                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
-                    text = new String(bos.toByteArray(),
-                            java.nio.charset.StandardCharsets.UTF_8);
-                }
-                // 找到对应的已恢复标签并套上草稿
-                for (EditorTabState t : editorTabs) {
-                    String tp = t.rootTarget != null ? t.rootTarget
-                            : t.file.getAbsolutePath();
-                    if (!tp.equals(path)) continue;
-                    t.content = text;
-                    t.dirty = true;           // 仍是未保存状态，让用户自己决定
-                    t.encoding = o.optString("enc", t.encoding);
-                    t.lineEnding = o.optString("le", t.lineEnding);
-                    // 撤销栈起点对准磁盘版内容，保证「撤销」能回到保存态
-                    t.undoStack.clear();
-                    t.redoStack.clear();
-                    t.undoStack.add(t.savedContent == null ? "" : t.savedContent);
-                    restored++;
-                    break;
-                }
-            }
-        } catch (Throwable t) {
-            android.util.Log.w("HyEditor", "restoreEditorDrafts failed", t);
-        }
-        if (restored > 0) {
-            final int n = restored;
+        int n = draftStore().restoreDrafts(editorTabs);
+        if (n > 0) {
             handler.post(() -> UiKit.toast(ctx,
                     "已恢复 " + n + " 个未保存的编辑草稿"));
         }
     }
 
+    /** 保存标签路径列表，并顺带把未保存的修改落成草稿 */
     private void saveEditorTabs() {
-        org.json.JSONArray arr = new org.json.JSONArray();
-        for (EditorTabState t : editorTabs) {
-            arr.put(t.rootTarget != null ? "root://" + t.rootTarget : t.file.getAbsolutePath());
-        }
-        fmPrefs().edit().putString(EDITOR_PREF_TABS, arr.toString()).commit();
-        // 同时把「未保存的修改」落成草稿文件。旧的 editor_tabs 只存路径，
-        // 恢复时从磁盘重读 —— 只要用户没点保存，内容就没了。
+        draftStore().saveTabs(editorTabs);
+        // 旧的 editor_tabs 只存路径，恢复时从磁盘重读 ——
+        // 只要用户没点保存，内容就没了。所以紧跟着落草稿。
         saveEditorDrafts();
     }
 
-    /** 打开保留：恢复上次保留的标签（跳过不存在/过大/读取失败文件） */
+    /** 恢复上次保留的标签（跳过不存在/过大/读取失败的文件），再把草稿套回去 */
     private void restoreEditorTabs() {
-        String json = fmPrefs().getString(EDITOR_PREF_TABS, "");
-        if (json.isEmpty()) return;
         try {
-            org.json.JSONArray arr = new org.json.JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                String p = arr.getString(i);
+            for (String p : draftStore().loadTabPaths()) {
                 // root:// 前缀要先剥掉再建 File，否则永远 isFile()=false
-                boolean isRoot = p.startsWith("root://");
-                String real = isRoot ? p.substring("root://".length()) : p;
+                String real = p.startsWith("root://") ? p.substring("root://".length()) : p;
                 File f = new File(real);
                 if (!f.isFile() || f.length() > MAX_EDIT_BYTES) continue;
                 String[] rc = readTextContent(f);
@@ -12951,11 +12743,11 @@ public class FileManagerModule extends HyVqModule {
                 // 由上层（打开 root 文件的路径）在下次保存时重建 rootTarget
                 editorTabs.add(new EditorTabState(f, rc[0], rc[1]));
             }
-            // 草稿套回：把未保存的修改恢复上去
-            restoreEditorDrafts();
         } catch (Throwable t) {
             android.util.Log.w("HyEditor", "restoreEditorTabs failed", t);
         }
+        // 草稿套回：把未保存的修改恢复上去
+        restoreEditorDrafts();
     }
 
     /** 状态行刷新：编码 · 行尾 · 行/列 · 字符 */
