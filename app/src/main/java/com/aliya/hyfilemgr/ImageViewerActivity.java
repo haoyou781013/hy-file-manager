@@ -400,7 +400,6 @@ public class ImageViewerActivity extends Activity {
             });
         }
 
-        /** 绑定路径：解码并展示（同路径已解码则跳过） */
         /** 目标路径（可能还没解码）；null 表示尚未绑定 */
         private String pendingPath;
 
@@ -409,7 +408,6 @@ public class ImageViewerActivity extends Activity {
             pendingPath = path;
         }
 
-        /** 当前页被选中/初始化时调用：真正解出这一张 */
         /**
          * 确保当前页已按指定画质加载。
          *
@@ -684,22 +682,15 @@ public class ImageViewerActivity extends Activity {
     /**
      * 单张位图的解码像素上限（ARGB_8888 下 16MP ≈ 64MB）。
      *
-     * <p>为什么要硬闸：{{@link #calcHdSample}/{@link #calcSample} 的 while 循环
-     * 都有 {@code sample < 32} 上界，极端尺寸（如 20000×20000）会停在 32 仍然很大；
+     * <p>为什么要硬闸：采样率的 while 循环都有 {@code sample < 32} 上界，极端尺寸（如 20000×20000）会停在 32 仍然很大；
      * 而且「单边不超屏幕 N 倍」对正方形大图不敏感。总像素数才是内存的真实来源。</p>
      */
     private static final long MAX_DECODE_PIXELS = 16_000_000L;
 
 
-    /** 按目标尺寸采样解码，避免大图 OOM。zip:// 虚拟路径会先解出到缓存再读。 */
     /** 当前应使用的查看画质（会话覆盖优先） */
     private ViewerSettings.Quality currentViewQuality() {
         return sessionViewQuality != null ? sessionViewQuality : settings.viewQuality;
-    }
-
-    /** 旧调用兼容：按「当前查看画质」解码 */
-    private Bitmap decodeSampled(String src, boolean isUri) throws Exception {
-        return decodeWithQuality(src, isUri, currentViewQuality());
     }
 
     /**
@@ -1017,23 +1008,6 @@ public class ImageViewerActivity extends Activity {
             case "webp": return "image/webp";
             case "bmp": return "image/bmp";
             default: return null;
-        }
-    }
-
-    /** SHA-256 前若干 hex（用于缓存文件名，防碰撞） */
-    private static String sha256Hex(String s) {
-        try {
-            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-            byte[] d = md.digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(d.length * 2);
-            for (byte b : d) {
-                int v = b & 0xFF;
-                if (v < 16) sb.append('0');
-                sb.append(Integer.toHexString(v));
-            }
-            return sb.toString();
-        } catch (Throwable t) {
-            return Integer.toHexString(s.hashCode());
         }
     }
 

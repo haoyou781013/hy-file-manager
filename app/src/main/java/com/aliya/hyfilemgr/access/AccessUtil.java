@@ -91,20 +91,7 @@ public final class AccessUtil {
                 }
             };
 
-    /** 把「已放大 10 倍的正整数」格式化成 {@code x.y}（等价 {@code %.1f}） */
-    private static String fixed1(long v10) {
-        return (v10 / 10) + "." + (v10 % 10);
-    }
-
-    /** 把「已放大 100 倍的正整数」格式化成 {@code x.yz}（等价 {@code %.2f}） */
-    private static String fixed2(long v100) {
-        long frac = v100 % 100;
-        return (v100 / 100) + "." + (frac < 10 ? "0" + frac : String.valueOf(frac));
-    }
-
-    /** 格式化修改时间：今年 MM-dd HH:mm，跨年 yyyy-MM-dd */
-    /**
-     * 格式化修改时间：今年 MM-dd HH:mm，跨年 yyyy-MM-dd。
+    /** 格式化修改时间：今年 MM-dd HH:mm，跨年 yyyy-MM-dd。
      *
      * <p><b>旧实现的性能问题</b>：每次调用都 {@code Calendar.getInstance()} 两次
      * （一个给目标时间、一个给当前时间）+ {@code new SimpleDateFormat(...)} +
@@ -135,7 +122,6 @@ public final class AccessUtil {
      */
     private static volatile int cachedYear = -1;
 
-    /** 取时间戳对应的年份（用 Calendar 的轻量字段，不建完整对象不可行，故做本年缓存） */
     /**
      * 取年份。{@code Calendar} 非线程安全，用 ThreadLocal 每线程一个实例复用
      * （每次 new 一个 Calendar 要初始化时区、Locale 等字段，约 10~30µs）。

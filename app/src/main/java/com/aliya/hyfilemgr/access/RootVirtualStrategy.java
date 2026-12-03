@@ -66,18 +66,4 @@ public final class RootVirtualStrategy {
         out.add(FileEntry.virtualDir("/data/app", null));
         return AccessResult.ok(out, "RootView");
     }
-
-    private static String readLink(File f) {
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                return java.nio.file.Files.readSymbolicLink(
-                        java.nio.file.Paths.get(f.getAbsolutePath())).toString();
-            }
-            File canon = f.getCanonicalFile();
-            return canon.getAbsolutePath().equals(f.getAbsolutePath())
-                    ? null : canon.getAbsolutePath();
-        } catch (Throwable t) {
-            return null;
-        }
-    }
 }

@@ -11,7 +11,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.text.SimpleDateFormat;
 
 /**
  * 文件管理模块：文件操作工具 + 后台执行器。
@@ -266,7 +265,6 @@ public final class FileOps {
         }
     }
 
-    /** 递归删除，返回删除条目数（文件+目录） */
     /**
      * 是否是符号链接本身（不跟随），零 {@code java.nio.file} 依赖。
      *

@@ -24,7 +24,6 @@ import com.aliya.hyfilemgr.util.DocIcons;
 import com.aliya.hyfilemgr.util.Exts;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -334,6 +333,12 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         boolean isZipEntry = e.path != null && e.path.startsWith("zip://");
         boolean useThumb = thumbsEnabled && !e.parent && (!e.virtual || isZipEntry)
                 && !e.isDir() && ThumbLoader.supports(e.name);
+        // 先清 tag：ThumbLoader 靠 iv.getTag() 与 cacheKey 比对防错位，
+        // 但只有在 useThumb 分支才会写入新 tag。
+        // ViewHolder 从「图片条目」复用成「目录/不支持条目」时，
+        // tag 会停在上一张图的 cacheKey —— 旧请求回来恰好匹配，
+        // 把上一个文件的缩略图贴到当前行。
+        h.icon.setTag(null);
         if (useThumb) {
             // 先显示类型图标兜底，解码成功后覆盖；
             // 解码失败保持类型图标（ThumbLoader 内部会先清空，故这里要重设）

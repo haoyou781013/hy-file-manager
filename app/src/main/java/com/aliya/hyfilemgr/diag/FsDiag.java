@@ -8,8 +8,7 @@ import java.io.InterruptedIOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
-import java.nio.file.AccessDeniedException;
-import java.nio.file.NoSuchFileException;
+import java.util.Locale;
 
 /**
  * 文件操作的异常分类与诊断。
@@ -76,15 +75,18 @@ public final class FsDiag {
             return Kind.CANCELLED;
         }
         if (t instanceof SecurityException) return Kind.PERMISSION;
-        if (t instanceof AccessDeniedException) return Kind.PERMISSION;
+        // java.nio.file 是 API 26+，这里按类名判断而不是 instanceof：
+        // 本方法在每个 catch 里都会跑，minSdk 23 上直接引用该类型会在
+        // 类解析阶段抛 NoClassDefFoundError，把「分类异常」变成「制造崩溃」。
+        if (isNamed(t, "java.nio.file.AccessDeniedException")) return Kind.PERMISSION;
         if (t instanceof FileNotFoundException) {
             // FileNotFoundException 在 Android 上也用于权限不足（EACCES），
             // 需要看消息区分，否则会把权限问题误报成"文件不存在"
-            String m = String.valueOf(t.getMessage()).toLowerCase();
+            String m = String.valueOf(t.getMessage()).toLowerCase(Locale.ROOT);
             if (m.contains("eacces") || m.contains("permission")) return Kind.PERMISSION;
             return Kind.NOT_FOUND;
         }
-        if (t instanceof NoSuchFileException) return Kind.NOT_FOUND;
+        if (isNamed(t, "java.nio.file.NoSuchFileException")) return Kind.NOT_FOUND;
         if (t instanceof UnknownHostException) return Kind.NETWORK;
         if (t instanceof ConnectException) return Kind.NETWORK;
         if (t instanceof IOException) {
@@ -92,7 +94,7 @@ public final class FsDiag {
         }
 
         // ② 按消息兜底（许多 Android 异常是 RuntimeException 包着的）
-        String msg = String.valueOf(t.getMessage()).toLowerCase();
+        String msg = String.valueOf(t.getMessage()).toLowerCase(Locale.ROOT);
         if (msg.contains("enospc") || msg.contains("no space")) return Kind.NO_SPACE;
         if (msg.contains("eacces") || msg.contains("eperm")
                 || msg.contains("permission denied")) return Kind.PERMISSION;
@@ -102,9 +104,23 @@ public final class FsDiag {
         return Kind.UNKNOWN;
     }
 
+    /**
+     * 按类名判断异常类型，不直接引用类型本身。
+     *
+     * <p>用于判定只在高版本存在的异常类（如 {@code java.nio.file.*}，API 26+）。
+     * 直接写 {@code instanceof} 会让字节码里带上类型常量，低版本设备执行到
+     * 该指令时类解析失败，抛 NoClassDefFoundError。</p>
+     */
+    private static boolean isNamed(Throwable t, String className) {
+        for (Class<?> c = t.getClass(); c != null; c = c.getSuperclass()) {
+            if (className.equals(c.getName())) return true;
+        }
+        return false;
+    }
+
     /** IOException 细分：网络异常也继承 IOException，需按消息判断 */
     private static Kind classifyIo(Throwable t) {
-        String msg = String.valueOf(t.getMessage()).toLowerCase();
+        String msg = String.valueOf(t.getMessage()).toLowerCase(Locale.ROOT);
         if (msg.contains("enospc") || msg.contains("no space left")) return Kind.NO_SPACE;
         if (msg.contains("eacces") || msg.contains("permission denied")) return Kind.PERMISSION;
         if (msg.contains("enoent") || msg.contains("no such file")) return Kind.NOT_FOUND;

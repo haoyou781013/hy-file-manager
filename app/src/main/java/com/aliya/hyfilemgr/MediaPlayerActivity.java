@@ -237,7 +237,6 @@ public class MediaPlayerActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean dragging = false;
     private boolean controlsVisible = true;
-    /** 控制条自动隐藏延时（毫秒）。3 秒是 B 站/YouTube 的通用值 */
     /** 控制条自动隐藏延迟；由 settings.hideDelayMs 决定，不再硬编码 */
     private long controlsAutoHideMs = PlayerSettings.DEFAULT_HIDE_DELAY_MS;
     /** 自动隐藏任务；显示控制条时重排，隐藏时撤掉 */

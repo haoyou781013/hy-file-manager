@@ -550,6 +550,15 @@ public final class ThumbLoader {
             b.compress(Bitmap.CompressFormat.JPEG, 85, out);
         } catch (Throwable ignored) {
         }
+        // 累加估算值：trimDiskThrottled 靠它判超限。
+        //
+        // 旧实现只读不写——首次全扫后 acc 就固定在当时的量，「超限」永不成立，
+        // trimDisk 再也不会跑，磁盘缓存会一直长到占满缓存分区。
+        // 覆盖写同名文件时会多计一次，属高估，方向安全（宁早 trim）。
+        long sz = f.length();
+        if (sz > 0 && diskBytesAcc.get() >= 0) {
+            diskBytesAcc.addAndGet(sz);
+        }
         MEM.put(key, b);
         trimDiskThrottled(ctx);
     }

@@ -57,7 +57,6 @@ public final class ArchiveExtractor {
         }
     }
 
-    /** 该文件能否被本解压器处理 */
     /**
      * 可解压的扩展名（小写、不含点）——<b>全项目唯一来源</b>。
      *
@@ -213,9 +212,12 @@ public final class ArchiveExtractor {
     private static Result extractZipEncrypted(File src, File destDir, String password,
                                               Progress progress) {
         int n = 0;
+        // zip4j 的 ZipFile 内部持 RandomAccessFile，必须显式 close。
+        // 原先只在成功路径 return、异常走 catch，两条路径都没关；
+        // 反复解压带密码的包（含密码错误重试）会累积泄漏文件描述符。
+        net.lingala.zip4j.ZipFile zf = null;
         try {
-            net.lingala.zip4j.ZipFile zf =
-                    new net.lingala.zip4j.ZipFile(src, password.toCharArray());
+            zf = new net.lingala.zip4j.ZipFile(src, password.toCharArray());
             Guard guard = new Guard(destDir);
             // zip 能拿到条目声明的压缩/解压大小，先整包判一次压缩比。
             // 这是唯一能判压缩比的格式（tar 不压缩、7z/rar 不暴露大小）。
@@ -239,6 +241,14 @@ public final class ArchiveExtractor {
             }
         } catch (Throwable t) {
             return Result.fail("密码错误或压缩包损坏：" + t.getMessage());
+        } finally {
+            if (zf != null) {
+                try {
+                    zf.close();
+                } catch (Throwable t) {
+                    android.util.Log.w("HyExtract", "zip close failed", t);
+                }
+            }
         }
         Result r = new Result();
         r.ok = true;
@@ -718,7 +728,6 @@ public final class ArchiveExtractor {
         return out;
     }
 
-    /** ISO-8859-1 读入的字节串按 GBK 重新解码（Windows zip 中文名还原） */
     /**
      * 扫描目录里的文件名，判断是否出现「UTF-8 解 GBK 字节」的替换符。
      *
@@ -873,7 +882,6 @@ public final class ArchiveExtractor {
          * <p>旧字段 {@code compressedBytes} 从解压流累加，与 total 同源，
          * 比值恒 ≈1，那条判断从未触发过 —— 已删除。</p>
          */
-        long compressedDeclared;
         final long totalCap;
         /** Zip-Slip 命中的条目名（最多 50 条，按原顺序） */
         final java.util.List<String> skipped = new java.util.ArrayList<>();
@@ -892,18 +900,11 @@ public final class ArchiveExtractor {
 
         void addBytes(long n) throws IOException {
             total += n;
-            // 压缩比不在这里判。compressedBytes 从解压流读到的字节没有意义
-            // （与 total 同源），旧实现在这里判是死代码。
+            // 压缩比不在这里判。解压流读到的字节与 total 同源，
+            // 比值恒 ≈1，这里判是死代码。
             // 真正的检查在 checkZipRatio4j()：只有 zip 能拿到每个条目的
             // 压缩后大小（zip4j FileHeader.getCompressedSize），
             // 其他格式拿不到，只能靠条目数 + 单文件 + 总量三条。
-            if (compressedDeclared > 0 && total > (1L << 20)) {
-                double ratio = (double) total / compressedDeclared;
-                if (ratio > 1.0 / MIN_INFLATE_RATIO) {
-                    throw new IOException("压缩比异常（" + Math.round(ratio) +
-                            ":1），疑似压缩炸弹，已中止");
-                }
-            }
             if (total > totalCap) {
                 throw new IOException("解压后总大小超过上限 "
                         + (totalCap / (1024 * 1024)) + "MB，已中止");
@@ -919,11 +920,6 @@ public final class ArchiveExtractor {
         java.util.List<String> takeSkipped() {
             return skipped;
         }
-    }
-
-    /** 带配额的 copy：按实际写出字节累计，超限即断 */
-    private static void copy(InputStream in, OutputStream out) throws IOException {
-        copy(in, out, null);
     }
 
     /**

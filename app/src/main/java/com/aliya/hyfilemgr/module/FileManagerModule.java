@@ -154,8 +154,6 @@ public class FileManagerModule extends HyVqModule {
             Environment.getExternalStorageDirectory().getAbsolutePath() + "/.HyVqTrash";
     /** 回收站虚拟路径：Pane.path = "trash://"（reload 特殊路由） */
     private static final String PREFIX_TRASH = "trash://";
-    /** ZIP 内部浏览虚拟路径：zip://<zip绝对路径>/<包内相对路径>。
-     *  只读 ZIP 中央目录，不解压任何数据到磁盘。 */
     /** 分类定义：id / 标题 / 扩展名白名单（空格分隔，小写）——2026-08-16 全面扩充格式支持 */
     private static final String[][] CATEGORIES = {
             {"images", "图片", ".jpg .jpeg .png .gif .webp .bmp .heic .heif .svg .ico .tif .tiff .raw .cr2 .nef .arw .dng .psd .ai .avif .jfif .jxl .wdp .jxr"},
@@ -744,9 +742,6 @@ public class FileManagerModule extends HyVqModule {
     private FrameLayout topBarCenterSlot;
     private View topBarCrumbView;
     private View topBarFileActions;
-    /** 终端模式下顶栏的标题 View 与 pwd TextView */
-    /** ⭐ v2.8.0 ROOT 顶栏按钮（状态着色：已授权=主色） */
-    /** 上一次已知的 root 状态，用于状态变化时只刷新一次 UI */
     /** 曾经授权成功过的标记：决定启动时是"静默探测"还是"什么都不做"（避免每次冷启动弹授权窗） */
     private static final String PREF_ROOT_EVER = "root_ever_granted";
     private LinearLayout clipBar, opBar;
@@ -847,8 +842,9 @@ public class FileManagerModule extends HyVqModule {
                 for (File f : dir.listFiles()) {
                     if (f.getName().endsWith(".new")) {
                         String nm = f.getName();
+                        // 去 .new 后必须补 .txt，与 restoreEditorDrafts 的读取名一致
                         //noinspection ResultOfMethodCallIgnored
-                        f.renameTo(new File(dir, nm.substring(0, nm.length() - 4)));
+                        f.renameTo(new File(dir, nm.substring(0, nm.length() - 4) + ".txt"));
                     }
                 }
                 fmPrefs().edit().putString(EDITOR_PREF_DRAFTS, meta.toString()).commit();
@@ -919,8 +915,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 恢复持久化的浏览状态（排序模式 / 是否显示隐藏文件 / 双窗格上次路径）。
-     *  只在路径仍可用时套用，否则保留默认 /storage/emulated/0，避免启动进空目录。 */
     /** 恢复**用户偏好**（排序 / 是否显示隐藏文件）。
      *
      *  ⚠️ 刻意**不恢复上次浏览的目录**（用户要求）：
@@ -971,7 +965,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 持久化浏览状态（排序 / 隐藏文件 / 双窗格路径 / 活动窗格）：切换目录与 detach 时调用 */
     /**
      * 持久化用户偏好。
      *
@@ -1378,10 +1371,6 @@ public class FileManagerModule extends HyVqModule {
     //  · /system 是 system-as-root（非独立挂载点）+ erofs 只读 → remount 如实报错，不假装成功
     // ════════════════════════════════════════════════════════════════
 
-    /** ROOT 快捷目录（标签 + 路径 + 说明） */
-
-
-
     /** 面板内小标题（比 sectionHeader 更轻） */
     private TextView subHeader(String text) {
         TextView tv = new TextView(ctx);
@@ -1403,9 +1392,6 @@ public class FileManagerModule extends HyVqModule {
 
 
 
-
-    /** ⭐10 面包屑路径（MaterialFiles 风格）：点击顶栏路径弹出层级列表，任选一级直接跳转。
-     *  真实路径按 / 拆分；分类/回收站/SAF 虚拟视图提示不可用。 */
 
     /**
      * 构造纯文本 ListView 适配器。
@@ -2423,7 +2409,6 @@ public class FileManagerModule extends HyVqModule {
         return box;
     }
 
-    /** 刷新同步按钮的高亮：左焦点→右箭头亮；右焦点→左箭头亮 */
     /**
      * 刷新同步按钮的可用状态。
      *
@@ -2496,7 +2481,6 @@ public class FileManagerModule extends HyVqModule {
         UiKit.toast(ctx, (leftToRight ? "左 → 右" : "右 → 左") + " 已同步");
     }
 
-    /** 更新底部导航高亮：文件=真实路径，分类=cat://，回收站=trash://，更多不常驻高亮 */
     /** 底部栏已改为导航按钮组，不再有标签高亮；保留方法供旧调用点使用 */
     private void updateBottomNav() {
         refreshNavButtons();
@@ -2823,7 +2807,6 @@ public class FileManagerModule extends HyVqModule {
         navigateTo(p, e.path);
     }
 
-    /** 符号链接：跟随进入（目录）或打开（文件） */
     /** 记录最近打开的文件 */
     private void recordRecent(String path) {
         if (path == null || path.isEmpty()) return;
@@ -3056,7 +3039,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 重新加载单个窗格：AccessRouter 四源路由 → 排序 → 刷新（恢复该目录上次滚动位置） */
     /**
      * 离开压缩包时清掉它解出的缓存（图片原图 / 缩略图副本 / 媒体文件）。
      *
@@ -3400,8 +3382,6 @@ public class FileManagerModule extends HyVqModule {
         return FileNames.naturalCompareLower(s1, s2);
     }
 
-    /** 文件名合法性校验（参考 Fossify isAValidFilename）：空名/非法字符/尾点/保留名拒绝。
-     *  与 SafStrategy.sanitizeName（净化）互补：这里在 UI 层直接拦截，提示用户改输入。 */
     /** 文件名合法性。实现见 {@link FileNames#isValidFileName}。 */
     private static boolean isValidFileName(String name) {
         return FileNames.isValidFileName(name);
@@ -3458,8 +3438,6 @@ public class FileManagerModule extends HyVqModule {
         return parent != null && trimSlash(parent).equals(trimSlash(dest));
     }
 
-    /** 目标重名自动改名："name (1)"、"name (2)"…（参考 AnExplorer buildUniqueFile，防覆盖丢数据）。
-     *  existing 为 null 时逐个 File.exists 检查（真实路径）；否则查名字集合（SAF 预列子项）。 */
     /** 重名自动改名。实现见 {@link FileNames#uniqueName}。 */
     private static String uniqueName(String dest, String name, Set<String> existing) {
         return FileNames.uniqueName(dest, name, existing);
@@ -4089,7 +4067,6 @@ public class FileManagerModule extends HyVqModule {
         popup.showAtLocation(anchor, Gravity.BOTTOM | Gravity.END, dp(12), dp(96));
     }
 
-    /** 新建菜单行：图标 + 文字（圆角行）；enabled=false 时整行置灰禁用（MT 风格：不可用项保持可见但灰色） */
     /**
      * 长按菜单卡片式按键：独立圆角卡片（背景 + 描边），图标在上、文字在下。
      *
@@ -4630,7 +4607,6 @@ public class FileManagerModule extends HyVqModule {
                 root + "/Download"};
     }
 
-    /** 读扫描路径（无持久化数据时初始化默认值并落盘） */
     /**
      * 读扫描路径。
      *
@@ -4970,7 +4946,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 相册扫描路径设置弹窗（侧边栏 ＋ 与设置页共用）：列表增删 + 常用路径快捷加 */
     /**
      * 图片查看器设置（内嵌页，2026-11-12 从弹窗改为与「文件管理」同款）。
      *
@@ -5309,9 +5284,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 毫秒 → "3 秒" / "1.5 秒" / "2 分钟" */
-    /** 倍速文案：2.0 → "2×" */
-    /** 在当前值的下一个档位循环 */
     /** 循环切到下一档画质 */
     private static com.aliya.hyfilemgr.viewer.ViewerSettings.Quality nextQuality(
             com.aliya.hyfilemgr.viewer.ViewerSettings.Quality cur) {
@@ -6520,7 +6492,6 @@ public class FileManagerModule extends HyVqModule {
         showInSettingsDialog("存储管理", this::buildStorageManager);
     }
 
-    /** 异步统计并回填所有大小。全部求和跑在一个后台线程里依次做。 */
     /** cacheDir 里 update_*.apk 的总大小 */
     private long updateApkSize() {
         long n = 0;
@@ -6582,7 +6553,6 @@ public class FileManagerModule extends HyVqModule {
     private static final String REPO_GITHUB = "https://github.com/haoyou781013/hy-file-manager";
     private static final String REPO_GITEE = "https://gitee.com/haoyou781/hy-file-manager";
 
-    /** 设置页「软件更新」内容（由 showInSettingsDialog 承载） */
     /**
      * 「启动时检查更新」开关卡片。
      *
@@ -7273,7 +7243,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 进度文本：已下/总量 · 速度 · 剩余时间 */
     /**
      * 下载并安装（兼容旧调用点：权限授权回来后自动续上）。
      *
@@ -7294,7 +7263,6 @@ public class FileManagerModule extends HyVqModule {
         });
     }
 
-    /** 有新版本时的详情弹窗 */
     /**
      * 把 Markdown 标记去掉，只留可读文本。
      *
@@ -7339,7 +7307,6 @@ public class FileManagerModule extends HyVqModule {
         d.show();
     }
 
-    /** 关于页内容（由 showInSettingsDialog 承载） */
     /**
      * 关于页（2026-11-12 重构）。
      *
@@ -7982,7 +7949,6 @@ public class FileManagerModule extends HyVqModule {
         }, "HyClearData").start();
     }
 
-    /** 静默删目录（不抛异常，返回是否删掉了） */
     /**
      * 静默删除一个目录（含内容），返回「目录本身是否已被删除」。
      *
@@ -8026,8 +7992,6 @@ public class FileManagerModule extends HyVqModule {
      * 当成两个「不同的返回」来回犹豫。</p>
      */
     private String currentSettingsPage = "";
-
-    /** 设置页对话框引用（供子页返回时复用） */
 
     /** 设置容器（内嵌在 contentWrap，与文件列表/终端同级） */
     private LinearLayout settingsEmbedView;
@@ -9331,7 +9295,6 @@ public class FileManagerModule extends HyVqModule {
         d.show();
     }
 
-    /** 接收图片选择器结果（由 MainActivity 转发） */
     /** 接收系统照片选择器返回的图片 Uri */
     public void onPickBackgroundResult(android.net.Uri uri) {
         if (uri == null) return;
@@ -9633,7 +9596,6 @@ public class FileManagerModule extends HyVqModule {
         settingsTopTitle = null;
     }
 
-    /** 终端面板（内置，同一 Activity 内叠加显示） */
     /** 回收站保留天数选择 */
     private void showTrashKeepDaysPicker() {
         final int[] opts = {0, 1, 3, 7, 15, 30, 60, 90, 180};
@@ -10505,7 +10467,6 @@ public class FileManagerModule extends HyVqModule {
         return box;
     }
 
-    /** 状态行：图标 + 标题 + 状态描述 + 勾选标记 */
     /**
      * 加一行「标题 + 副标题 + 状态点」的可点击行。
      *
@@ -10974,7 +10935,6 @@ public class FileManagerModule extends HyVqModule {
         return wrap;
     }
 
-    /** 侧边栏分组展开状态（重建时保持） */
     /** 侧边栏「本地」分组展开状态（持久化：nav_local_open） */
     private boolean navLocalExpanded = true;
     /** 侧边栏「工具」分组展开状态（持久化：nav_tools_open） */
@@ -11094,7 +11054,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 关闭内部侧边栏：面板左滑 + 遮罩淡出同步（修复透明度突变闪烁），结束后隐藏复位 */
     /**
      * 关闭侧边栏，并在**动画真正结束、导航层已 GONE** 后执行后续动作。
      *
@@ -12554,7 +12513,6 @@ public class FileManagerModule extends HyVqModule {
 
     // ── 编辑器草稿：把「未保存的修改」落盘，防止杀进程丢失 ──
 
-    /** 草稿目录：getFilesDir()/editor_drafts，每个标签一个文件 */
     /** 清空所有草稿（文件 + meta）。用户选「放弃修改」时调用。 */
     private void clearEditorDrafts() {
         try {
@@ -12623,9 +12581,14 @@ public class FileManagerModule extends HyVqModule {
                 idx++;
             }
             // 本批全部写完 → 改名为正式文件（同目录 rename，原子）
+            //
+            // 目标名必须带 .txt：下方清理只保留 draft_<k>.txt，
+            // restoreEditorDrafts 也只读 .txt。早前这里去掉了 .new 却没补 .txt，
+            // 写出的是 draft_0（无扩展名）—— 刚写完就被当成「不认识的文件」删掉，
+            // 恢复端也永远找不到。等于草稿功能整体失效。
             for (File f : written) {
                 String nm = f.getName();
-                File dst = new File(dir, nm.substring(0, nm.length() - 4));   // 去 ".new"
+                File dst = new File(dir, nm.substring(0, nm.length() - 4) + ".txt");
                 if (!f.renameTo(dst)) {
                     // rename 失败（罕见：ENOSPC / 权限）。保留 .new 不删 ——
                     // 旧实现无视返回值，后面的清理会把 .new 一并删掉，
@@ -12692,10 +12655,15 @@ public class FileManagerModule extends HyVqModule {
                 String path = o.optString("path", "");
                 if (path.isEmpty()) continue;
                 File draft = new File(dir, "draft_" + o.optInt("i", -1) + ".txt");
-                // ⚠️ 不能因 length()==0 跳过：0 字节草稿 = 「用户把内容全删了」，
-                // 是合法状态。跳过等于把「清空文件」这个修改当成没发生过，
-                // 用户重开会看到完整原文，以为自己的删除没生效。
-                if (!draft.isFile()) continue;
+                // rename 失败时会保留 .new（见 saveEditorDrafts），这里兼顾：
+                // 旧注释写了「恢复端会读 .new 兜底」，但代码从未实现。
+                if (!draft.isFile()) {
+                    File pending = new File(dir, "draft_" + o.optInt("i", -1) + ".new");
+                    if (pending.isFile()) draft = pending;
+                    else continue;
+                }
+                // 不能因 length()==0 跳过：0 字节草稿 = 用户把内容全删了，
+                // 是合法状态。跳过等于把「清空」当没发生过，用户重开会看到原文。
                 String text;
                 try (java.io.FileInputStream fis = new java.io.FileInputStream(draft)) {
                     java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
@@ -13464,8 +13432,6 @@ public class FileManagerModule extends HyVqModule {
     // （2026-08-17 用户需求：三条杠改为侧边栏形式，内部有文件树）
     // ════════════════════════════════════════════════════════════
 
-    /** 打开编辑器侧边栏：左侧抽屉（78% 屏宽）+ 遮罩，面板左滑入 + 遮罩淡入同步
-     *  （动画对齐主界面侧边栏 250ms） */
     /** 编辑器：另存为（复制到新路径，原文件不变） */
     private void showEditorSaveAsDialog() {
         if (currentEditTab == null) {
@@ -13977,7 +13943,6 @@ public class FileManagerModule extends HyVqModule {
         return out;
     }
 
-    /** 用内置播放器打开（视频：全屏页 + 同目录左右切换） */
     /** 用内置播放器（MediaPlayerActivity，Media3 内核）打开音视频，带同目录播放列表 */
     private void openWithBuiltInPlayer(String pathOrUri, String name, boolean isUri) {
         try {
@@ -14199,7 +14164,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
 
-    /** 判断网格列数：竖屏 3 列 / 横屏 4 列 */
     /**
      * 网格列数：固定 4 列（HY_VQ beta.10 同款）。
      *
@@ -15449,7 +15413,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 跳系统设置让用户开启「安装未知应用」，回来后重试。 */
     /** 待下载的更新：授权回来后自动继续。null = 没有待办 */
     private UpdateInfo pendingInstallInfo;
     /** 授权弹窗引用：跳到系统设置前先关掉，避免回来后它还在最上层 */
@@ -16040,7 +16003,6 @@ public class FileManagerModule extends HyVqModule {
                 && com.aliya.hyfilemgr.archive.ArchiveExtractor.canExtract(e.name);
     }
 
-    /** 单条目压缩为 zip：同目录 <原名>.zip（重名自动 (1)）；目录递归打包 */
     /**
      * 压缩入口：弹出「创建压缩文件」对话框。
      *
@@ -16504,8 +16466,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 单文件流压缩格式（解压后是一个文件，不是归档） */
-    /** "tar.gz" → "gz"；"tar" → null（不套压缩器） */
     /**
      * 按扩展名创建压缩流。xz / zst 的等级走预设值。
      *
@@ -16720,9 +16680,6 @@ public class FileManagerModule extends HyVqModule {
     //  ZIP 内部浏览（beta.8）：只读中央目录，不解压任何数据
     //  虚拟路径 zip://<zip绝对路径>/<包内相对路径>
     // ══════════════════════════════════════════════════════════════
-
-    /** 把 FileEntry 的 zip 路径拆成 [zip 文件绝对路径, 包内相对路径] */
-    /** 进入某个 ZIP 的根：切换活跃窗格到 zip:// 虚拟路径 */
 
     /**
      * 若压缩包是加密的，先弹输入框收集凭据，再执行 {@code action}；
@@ -17047,7 +17004,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 把包内条目解出到另一窗格的当前目录 */
     /**
      * 把包内条目解出到另一窗格。
      *
@@ -17150,7 +17106,6 @@ public class FileManagerModule extends HyVqModule {
         }, "HyVqZipNested").start();
     }
 
-    /** 打开压缩包内的单个条目：只解出命中这一条到缓存，其余条目不读 */
     /** 加密压缩包：密码输入框 → zip4j 解密解出单条 → 交给打开器 */
     private void showZipPasswordDialog(final String zipPath, final String inner,
                                        final String displayName) {
@@ -17397,10 +17352,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 检测 ZIP 条目是否加密。
-     *  ZipEntry 无公开 API；GPBF bit0 = 加密。旧实现用反射读 flag 字段，
-     *  JDK9+ 模块化后抛 InaccessibleObjectException 被静默吞掉，永远返回 false。
-     *  这里先试反射，失败则用 unverifiable 兜底不可靠，故直接按"无法判定=未加密"处理但记日志。*/
     /**
      * 解析 ZIP 中央目录，返回「条目名 → 是否加密」。
      * <p>不用反射读 {@code ZipEntry.flag}：JDK9+ 模块化下 {@code setAccessible} 抛
@@ -17522,7 +17473,6 @@ public class FileManagerModule extends HyVqModule {
         return removed;
     }
 
-    /** 递归清理过期文件；顺带清掉变空的目录 */
     /**
      * 清理回收站里的过期条目。
      *
@@ -17793,7 +17743,6 @@ public class FileManagerModule extends HyVqModule {
         UiKit.toast(ctx, "已收藏：" + target);
     }
 
-    /** 书签列表对话框：点击进入、长按删除 */
     /**
      * 存储分析：扫描当前目录树，按一级子目录统计占用与文件数。
      * 后台线程扫描，UI 线程刷新。

@@ -104,7 +104,13 @@ public class GalleryPaths {
         SharedPreferences sp = prefs(ctx);
         if (!sp.contains(KEY_PATHS)) {
             List<String> defaults = systemDefaults();
-            save(ctx, defaults);
+            // 只在确实扫到目录时才落盘。
+            //
+            // systemDefaults() 在所有候选目录都不存在时返回空（新装、
+            // 受限存储、或首次启动时外存还没挂载）。无条件 save 会把 ""
+            // 写死，下次启动就走「用户删光了」分支返回空 —— 首次启动的
+            // 失败兜底被永久固化成用户决策，相册功能静默失效。
+            if (!defaults.isEmpty()) save(ctx, defaults);
             return defaults;
         }
         List<String> out = new ArrayList<>();
@@ -169,6 +175,9 @@ public class GalleryPaths {
         if (path == null) return null;
         String p = path.trim();
         if (p.isEmpty() || !p.startsWith("/")) return null;
+        // 存储层用换行分隔多路径，含换行的路径会被拆成两条并静默养脏数据。
+        // 文件系统路径本来就不可能含换行，这里拦的是从剪贴板/外部传进来的字符串。
+        if (p.indexOf('\n') >= 0 || p.indexOf('\r') >= 0) return null;
         // 折叠重复斜杠（"//a///b" → "/a/b"）
         p = p.replaceAll("/{2,}", "/");
         // 去尾部斜杠，但保留根 "/"

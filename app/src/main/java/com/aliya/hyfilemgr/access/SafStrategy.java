@@ -292,7 +292,6 @@ public final class SafStrategy {
         }
     }
 
-    /** 统计 document 直接子条目数（属性对话框用） */
     /**
      * 统计子项数量。
      *
