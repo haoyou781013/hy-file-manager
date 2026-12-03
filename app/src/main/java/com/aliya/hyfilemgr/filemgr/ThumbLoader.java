@@ -114,12 +114,6 @@ public final class ThumbLoader {
                 || low.endsWith(".flv") || low.endsWith(".ts") || low.endsWith(".m4v");
     }
 
-    /**
-     * 异步加载缩略图到 ImageView。
-     *
-     * @param iv  目标 ImageView（会在加载完成时校验其 tag 防错位）
-     * @param key 缓存键：优先用文件绝对路径 + mtime（文件变了自动失效）
-     */
     /** 解码失败时的回调（由调用方回退为类型图标） */
     public interface OnFail {
         void onFail(ImageView iv);
@@ -467,16 +461,6 @@ public final class ThumbLoader {
         }
     }
 
-    /**
-     * 解开 {@code zip://<包路径>/<条目>} 到 cacheDir/zipthumb 并返回本地路径。
-     *
-     * <p><b>为什么要单独放 zipthumb 目录</b>：ThumbLoader 自己的磁盘缓存是
-     * 「缩略图」（已缩到 96px 的 jpg），而这里解出的是原图，不能混在一起。
-     * 查看器的 zipview 也不共用——那里是给原图看的，尺寸大。
-     * 缩略图用的副本只用一次，靠磁盘空间自然淘汰（不值得加 LRU）。</p>
-     *
-     * @return 本地路径；失败 null
-     */
     /**
      * 解开 zip:// 条目到缩略图缓存目录。
      *

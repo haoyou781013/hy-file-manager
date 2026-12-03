@@ -867,13 +867,6 @@ public final class ArchiveExtractor {
         int entries;
         long total;
         /**
-         * 已读入的压缩字节数（用于压缩比判定）。
-         *
-         * <p>⚠️ 此前该字段声明后从未被赋值，恒为 0，
-         * 导致 {@link #addBytes} 里的压缩比判断永不触发——是死代码。
-         * 现由 {@link #copy(InputStream, OutputStream, Guard)} 在每轮回写时累加。</p>
-         */
-        /**
          * <b>声明</b>的压缩后总字节数（来自 zip 中央目录）。
          * 由调用方在开解压前一次性设好；0 表示拿不到（tar/7z/rar 都拿不到）。
          *

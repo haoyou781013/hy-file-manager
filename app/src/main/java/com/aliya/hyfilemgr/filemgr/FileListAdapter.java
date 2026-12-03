@@ -584,12 +584,6 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
     /**
      * 行背景。
      *
-     * <p>选中态 = 主色淡填充 + 2dp 主色边框（替代原有的勾选框，
-     * 用「整行被蓝色框住」表达选中）。未选中态只有圆角填充、无边框。</p>
-     */
-    /**
-     * 行背景。
-     *
      * <p><b>圆角规则改为「整组只在外围收圆角」</b>：此前每一行都
      * {@code setCornerRadius(dp(14))}，视觉上是一串独立小卡片。
      * 用户反馈希望「只有四周用圆角，中间拼接的文件不用每个都圆角」——

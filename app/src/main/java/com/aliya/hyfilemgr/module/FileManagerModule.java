@@ -79,17 +79,17 @@ import java.util.Set;
  *
  * <p>顶部路径栏（返回/根目录/路径/新建/刷新/排序），长按基础菜单，多选批量操作，
  * 剪贴板跨窗格复制/剪切/粘贴（虚拟条目不入板）。</p>
- */
-/**
+ *
  * <h2>功能域索引</h2>
  *
- * <p>本类 17,990 行 / 435 个方法，是历史演进的结果（V1 至今持续加功能）。
+ * <p>本类 18,000+ 行 / 400+ 个方法，是历史演进的结果（V1 至今持续加功能）。
  * 已知这是 God Class，但拆分收益与回归风险不匹配 —— 这些方法共享
  * settingsGroup / cardStyleMap 等隐式状态，硬拆会断链。
  * 所以选择「不搬代码，但让它可导航」。</p>
  *
- * <p><b>行号会随改动偏移</b>，用它判断「大概在哪一块」，
- * 真正稳定的定位手段是方法名。</p>
+ * <p><b>行号会随改动偏移</b>：下表区间在 1.0.7 基线上量得，
+ * 之后的新增会让后面的区间整体后移（单次改动最多推过后几百行）。
+ * 用它判断「大概在哪一块」，真正稳定的定位手段是方法名。</p>
  *
  * <table>
  *   <tr><th>功能域</th><th>大致行号</th></tr>
@@ -116,7 +116,7 @@ import java.util.Set;
  * <h2>改这个文件前必读</h2>
  *
  * <ol>
- *   <li><b>不要用脚本批量替换。</b>18,000 行 / 435 个方法的规模下，
+ *   <li><b>不要用脚本批量替换。</b>18,000+ 行 / 400+ 个方法的规模下，
  *       行号随插入偏移、括号配对会跨方法失效 —— 实测连续三次引入
  *       语法错误（吃掉 try 块、日志插到 catch 之前、多出孤立的 }）。</li>
  *   <li><b>每次改完立刻编译。</b>单测只覆盖 diag / archive 等纯逻辑层，
@@ -724,12 +724,6 @@ public class FileManagerModule extends HyVqModule {
     private static final int HISTORY_MAX = 50;
 
 
-    /**
-     * 去掉压缩包的扩展名，得到用作输出目录名的基名。
-     *
-     * @param name 原始文件名（如 {@code backup.tar.gz}）
-     * @return 基名（如 {@code backup}）；全部剥完为空时返回 {@code "extracted"}
-     */
     /** 去掉压缩扩展名得输出目录基名。实现见 {@link FileNames#archiveBaseName}。 */
     private static String archiveBaseName(String name) {
         return FileNames.archiveBaseName(name);
@@ -2368,12 +2362,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /**
-     * 同步路径按钮：蓝色圆角包裹的「← →」组合。
-     *
-     * <p>语义：焦点在左窗格时 → 高亮（点击把左目录同步到右）；焦点在右窗格时 ← 高亮
-     * （点击把右目录同步到左）。整块用蓝色描边包裹以示「这是一组联动操作」。</p>
-     */
-    /**
      * 双窗格「同步路径」按钮。
      *
      * <p><b>重绘原因</b>：旧实现是两个 40×32 的直线箭头上下堆叠，
@@ -2482,11 +2470,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
 
-    /**
-     * 同步路径。
-     *
-     * @param leftToRight true = 左目录 → 右栏；false = 右目录 → 左栏
-     */
     /**
      * 按当前焦点同步：焦点在左栏 → 左到右；焦点在右栏 → 右到左。
      *
@@ -3338,18 +3321,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /**
-     * 切换目录时的整体交叉淡化。
-     *
-     * <p>此前 {@code navigateTo/navBack/navForward} 都设 staggerPending=false，
-     * 于是翻目录完全没有过渡 —— 内容瞬间替换，观感「过于突然」。
-     * 但按官方规范，翻目录不该用逐项 stagger（那是给「新表面」的），
-     * 所以这里用<b>整体</b>淡出→淡入，既保留方向感又不违反 stagger 的适用条件。</p>
-     *
-     * <p>实现要点：淡出期间先把新数据 bind 好（reload 已经做完），
-     * 再淡入，避免中间闪一帧空白。<b>不改变列表高度</b>，
-     * 因此不会引起布局跳动。</p>
-     */
-    /**
      * 把列表滚回顶部（切换目录时用）。
      *
      * <p><b>为什么不能只靠 {@code scrollToPosition(0)}：</b>
@@ -3424,13 +3395,6 @@ public class FileManagerModule extends HyVqModule {
 
     // ── 借鉴工具方法（开源参考调研 2026-08-16 合入） ──
 
-    /**
-     * 自然排序核心：<b>入参必须已经是小写</b>。
-     *
-     * <p>拆出来是为了让排序器能复用 {@code FileEntry.lowerName()} 的缓存——
-     * 旧版比较器每次比较都对两个原始名各调一次 {@code toLowerCase()}，
-     * 1 万文件 = 13 万次比较 = 26 万个临时字符串。现在每个名字只小写一次。</p>
-     */
     /** 自然排序核心（入参须已小写）。实现见 {@link FileNames#naturalCompareLower}。 */
     private static int naturalCompareLower(String s1, String s2) {
         return FileNames.naturalCompareLower(s1, s2);
@@ -4126,17 +4090,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /** 新建菜单行：图标 + 文字（圆角行）；enabled=false 时整行置灰禁用（MT 风格：不可用项保持可见但灰色） */
-    /**
-     * 长按菜单的网格项（图标上、文字下）。
-     *
-     * <p>自适应列数：容器为横向 LinearLayout，每格 weight=1，满 4 格自动换行。
-     * </p>
-     *
-     * @param grid  当前行容器
-     * @param text  显示文字
-     * @param icon  图标资源
-     * @param enabled false 时整格置灰（保留可见，提示功能存在但当前不可用）
-     */
     /**
      * 长按菜单卡片式按键：独立圆角卡片（背景 + 描边），图标在上、文字在下。
      *
@@ -5889,18 +5842,6 @@ public class FileManagerModule extends HyVqModule {
     // ══════════ 存储管理 ══════════
 
     /**
-     * 存储管理页：容量总览 + 应用各项占用明细 + 一键清理。
-     *
-     * <p>先给总量条，再逐项列出可清的目录并各自带清理入口，最后给一个
-     * 「全部清理」。用户既能看到全局占满程度，也能只清自己在意的那一项。</p>
-     *
-     * <p><b>为什么统计必须异步</b>：{@link FileOps#dirSize} 是递归遍历，
-     * 回收站可能有上万文件，草稿目录也可能很大。主线程做会卡。</p>
-     *
-     * <p><b>为什么先建行再回填</b>：统计要几秒，先 show 再刷新，
-     * 用户不会盯着一个白屏等。每项先显示「统计中…」，回调里 setText。</p>
-     */
-    /**
      * 存储管理页（2026-11-12 重构）。
      *
      * <p><b>本次改动</b>：
@@ -6367,19 +6308,6 @@ public class FileManagerModule extends HyVqModule {
         parent.addView(row);
     }
 
-    /**
-     * 「正在处理」提示弹窗：替代原来的 toast。
-     *
-     * <p><b>为什么改弹窗</b>（用户要求）：压缩包内解出大文件可能耗时数秒，
-     * toast 2 秒就消失、用户不知道还要等多久，也看不出操作是否还在进行。
-     * 弹窗带不确定进度条 + 可读文案，结束由调用方 dismiss。</p>
-     *
-     * <p>不可取消：解出过程中取消会留下半截缓存文件；要比取消体验，
-     * 就得让解出支持中断（超出本次范围）。</p>
-     *
-     * @param message 文案，如「正在解出图片…」
-     * @return 已 show 的弹窗，调用方在完成后 {@code dismiss()}
-     */
     /** 安全关闭弹窗（未 show / 已 dismiss / Activity 已销毁都不抛） */
     private static void dismissQuiet(android.app.Dialog d) {
         if (d == null) return;
@@ -6611,19 +6539,6 @@ public class FileManagerModule extends HyVqModule {
         return n;
     }
 
-    /**
-     * 存储页专用的大小格式化。
-     *
-     * <p>与 {@link AccessUtil#formatSize} 的差别只有两点，都是这个页面
-     * 特有的需求：</p>
-     * <ul>
-     *   <li>统计失败（负值）显示「—」而不是「-」——一列数据里一个横杠
-     *       看着像排版错误，「—」才像「没有数据」。</li>
-     *   <li>补 TB 档。现在 1TB 存储很常见，{@code 1234.56 GB}
-     *       既不直观也撑破行宽。</li>
-     * </ul>
-     * <p>其余刻度与 formatSize 保持一致，避免同一屏里两种单位口径。</p>
-     */
     /**
      * 存储容量格式化（带 TB 档，负值显示 {@code —}）。
      *
@@ -6949,13 +6864,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /**
-     * 把更新说明按 Markdown 小标题分段渲染。
-     *
-     * <p>比原来的 {@link #stripMarkdown} 整段处理后塞进一个 TextView 好读：
-     * 一级/二级标题用加粗+主题色，列表项带「·」缩进，正文常规字号。
-     * 仍然不是完整 Markdown 解析器 —— 更新说明是我们自己写的，只用到这几种标记。</p>
-     */
-    /**
      * 更新说明渲染（2026-11-12 改为真 Markdown）。
      *
      * <p>此前是「按小标题分段塞多个 TextView」，只能处理 # 与列表，
@@ -7063,13 +6971,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /**
-     * 拉取 versions.json，返回 versionCode **最大**的那一项。
-     *
-     * <p>遍历整个 versions 数组取最大值，而不是取第一个 ——
-     * 数组顺序可能因手工编辑而乱，取 max 才能保证「不管多少个版本
-     * 都能拿到真正最新的那个」。</p>
-     */
     /** 发布日期显示用的空值兜底：清单缺 publishedAt（旧版手工编辑遗漏）时不再出现裸冒号 */
     private UpdateInfo fetchLatestUpdate() {
         for (String url : UPDATE_MANIFEST_URLS) {
@@ -7120,14 +7021,6 @@ public class FileManagerModule extends HyVqModule {
         return null;
     }
 
-    /**
-     * 下载新版本 APK 并调起安装。
-     *
-     * <p>先要「安装未知应用」权限再下载 —— 反过来会让用户白等
-     * 几十 MB 才被拦。</p>
-     *
-     * <p>下载到 cacheDir：不需要存储权限，装完能干净删掉。</p>
-     */
     /**
      * 下载并安装新版本（2026-11-12 重构）。
      *
@@ -8136,14 +8029,6 @@ public class FileManagerModule extends HyVqModule {
 
     /** 设置页对话框引用（供子页返回时复用） */
 
-    /**
-     * 在原地打开一个新设置页：复用同一个 settingsDialog 实例，
-     * 只替换 contentView。
-     *
-     * <p>与「dismiss 旧弹窗 + glassDialog 新弹窗」的区别：
-     * 不重新创建窗口、不重新截图模糊（applyBlur 不再执行），
-     * 因此没有整屏闪一下。窗口背景与模糊图沿用首次创建时的结果。</p>
-     */
     /** 设置容器（内嵌在 contentWrap，与文件列表/终端同级） */
     private LinearLayout settingsEmbedView;
     /** 设置容器内滚动的 ScrollView（各设置页内容放这里） */
@@ -8572,14 +8457,6 @@ public class FileManagerModule extends HyVqModule {
 
     private ContentMode contentMode = ContentMode.FILES;
 
-    /**
-     * 统一的内容视图切换：先把其余视图全部隐藏，再显示目标。
-     *
-     * <p>旧代码各入口各自 setVisibility，缺少互斥约束 →
-     * 侧边栏「工具→文件管理」卡片在终端打开时直接叠上来，
-     * 关设置后终端又从 contentWrap 移除但未重新加入，出现
-     * 「两个视图同显」或「屏幕全空」。集中到一个方法避免再漏。</p>
-     */
     /**
      * 把视图复位到「未显示」：取消进行中的动画，清掉 alpha/位移残值。
      *
@@ -9113,16 +8990,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /**
-     * 分区标题，外面套一层卡片。
-     *
-     * <p>裸 {@link UiKit#sectionHeader} 是直接压在背景图上的文字，
-     * 背景图偏亮或偏暗时会看不清。把标题收进 cardSurface 卡片后，
-     * 可读性统一由「卡片不透明度」这一个旋钮控制，
-     * 不需要再额外维护一个遮罩强度。</p>
-     *
-     * <p>没有背景图时仍返回裸标题：纯色背景下套卡片只会多出一圈无意义的描边。</p>
-     */
-    /**
      * 分区标题。返回的卡片同时作为**该分组的容器**：
      * 标题在最上面，后续 {@code addInfoRow}/{@code addSliderRow}
      * 直接往这张卡片里加行，行与行之间由 {@link #addGroupDivider} 加分割线。
@@ -9478,12 +9345,6 @@ public class FileManagerModule extends HyVqModule {
         onPickBackgroundResult(data.getData());
     }
 
-    /**
-     * 自建文件浏览器：单列列表，只显示目录和图片。
-     *
-     * <p>复用现有的 AccessRouter 列举能力，所以 SAF 授权目录、root 路径、
-     * 外部存储都能进去。仅显示图片扩展名 + 目录，避免用户在一堆 txt 里找图。</p>
-     */
     /**
      * 侧边栏「文本编辑器」入口：弹一个单列文件选择器。
      *
@@ -11120,15 +10981,6 @@ public class FileManagerModule extends HyVqModule {
     private boolean navToolsExpanded = true;
 
     /**
-     * 可折叠分组标题行：箭头 + 标题 + 右侧计数/说明。
-     *
-     * <p>点击切换可见性并播放旋转箭头 + 淡入淡出动画；状态写回
-     * {@code expandedFlag} 对应的字段（由调用方以 lambda 提供 getter）。</p>
-     *
-     * @param body     被折叠的内容容器
-     * @param expanded 当前是否展开的 getter（调用方字段）
-     */
-    /**
      * 可折叠分组标题（侧边栏「本地」「工具」用）。
      *
      * <p><b>为什么要传 setter 而不是标题字符串判断</b>：旧实现写回状态时用
@@ -11310,11 +11162,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /**
-     * 同步写入单个布尔偏好（commit 而非 apply）。
-     *
-     * <p>写入失败会把异常打到 logcat，避免静默丢失设置。</p>
-     */
     /** 写入布尔偏好（异步，同 {@link #savePrefInt} 的理由） */
     private void savePrefBool(String key, boolean value) {
         PREF_HANDLER.post(() -> {
@@ -13196,21 +13043,6 @@ public class FileManagerModule extends HyVqModule {
         return i < 0 ? null : new int[]{i, i + query.length()};
     }
 
-
-    /**
-     * 检测用户正则是否有**灾难性回溯**风险，危险时拒绝执行。
-     *
-     * <p>实测（JDK 17）：{@code (.*a){20}$} 在 28 字符输入上耗时 25 秒，
-     * 而这三处正则全在主线程跑 → 直接 ANR。</p>
-     *
-     * <p>注意：Java 的 Pattern 对 {@code (a+)+$}、{@code (a|a)*$} 这类
-     * 经典 ReDoS **实测不爆**（0-1ms），真正危险的是
-     * <b>带量词的分组外层再套量词</b>，即 {@code (.*x){n}} / {@code (.+x)+}
-     * 这种「多量词嵌套」。</p>
-     *
-     * <p>只是启发式拦截，不追求完备 —— 目的是拦住最典型的手滑写法，
-     * 而不是做正则静态分析。</p>
-     */
 
     /**
      * 安全编译正则：先过 ReDoS 启发式，可疑就返回 null。
@@ -16609,14 +16441,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /**
-     * TAR / TAR.GZ / GZ 压缩（commons-compress）。
-     *
-     * <p>tar 与 tar.gz 把整个目录树写入归档；
-     * gz 只压缩单个文件（对目录会先打成 tar 再 gz）。</p>
-     *
-     * @param single 目录场景下是否把目录自身作为顶层条目
-     */
-    /**
      * 用 commons-compress 创建压缩包。
      *
      * <p>支持两种形态：</p>
@@ -16982,15 +16806,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /**
-     * 归一化归档条目名。
-     *
-     * <p>tar 常带 {@code ./} 前缀（{@code tar czf x.tar.gz -C dir .} 就会这样），
-     * 不处理的话 loadZip 里 {@code rel.indexOf('/')} 会落在位置 1，
-     * {@code dirName} 取成空串，整包条目全部丢失。</p>
-     *
-     * <p>同时去掉前导 / 与重复斜杠，防止拼出 {@code //} 或绝对路径。</p>
-     */
     /**
      * 列出压缩包内所有条目，与格式无关。
      *
@@ -18314,13 +18129,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /**
-     * 是否是符号链接本身（不跟随）。
-     *
-     * <p>Android 上 {@code Files.isSymbolicLink} 需要 API 26；低版本用
-     * {@code getCanonicalPath != getAbsolutePath} 兜底 —— 不完全等价
-     * （路径中任意一段是链接都会判为 true），但方向是安全的一侧（少删不多删）。</p>
-     */
     /**
      * 读整个文件为字节数组（不依赖 API 26 的 {@code java.nio.file.Files}）。
      *

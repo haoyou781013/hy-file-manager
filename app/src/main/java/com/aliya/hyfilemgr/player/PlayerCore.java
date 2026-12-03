@@ -188,15 +188,6 @@ public final class PlayerCore {
         return item;
     }
 
-    /**
-     * ZIP 内媒体条目解出缓存。
-     *
-     * <p>与图片的 zipview / zipthumb 分开放在 zipmedia：
-     * 媒体文件通常几十 MB，混在一起不利于按类型清理（设置里的存储管理按目录清）。</p>
-     *
-     * <p>缓存名用 SHA-256 前 16 字符 + 条目名——不用 hashCode，
-     * 它只有 32 位，碰撞会导致「播到别的视频」。</p>
-     */
     /** ZIP 内媒体条目解出：统一委托 ZipCache（含 per-archive 追踪与退出清理） */
     private static final class ZipMediaCache {
         static String extract(String virtPath) {

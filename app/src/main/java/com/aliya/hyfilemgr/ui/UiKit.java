@@ -554,11 +554,6 @@ public final class UiKit {
         applyBlur(window, context, true);
     }
 
-    /**
-     * @param centerContent true = 把内容面板收窄并垂直居中（**既有自定义弹窗的旧行为，保持兼容**）；
-     *                      false = 只铺模糊背景，子 View 布局交给调用方
-     *                      （{@link #glassDialog} 用，因为面板已在 shell 里居中，若再收窄会连遮罩一起缩掉）
-     */
     /** 恢复状态栏颜色为标题栏同色（弹窗 applyBlur 时曾设为透明） */
     private static void restoreStatusBarColor(Window window, Context context) {
         if (window == null || context == null) return;
@@ -734,12 +729,6 @@ public final class UiKit {
         }
     }
 
-    /**
-     * 提亮位图：叠加一层白色半透明（alpha = ratio）。
-     *
-     * @param ratio 0~1，0.18 约等于把整体亮度抬高 18%
-     * @return 新位图；失败返回 null（调用方回退原图）
-     */
     /**
      * 调整整体亮度：ratio 为正 → 叠白色提亮；为负 → 叠黑色压暗。
      *
