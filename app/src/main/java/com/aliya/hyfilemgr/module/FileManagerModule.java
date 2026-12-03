@@ -14068,7 +14068,11 @@ public class FileManagerModule extends HyVqModule {
                         case "audio": return R.drawable.ic_audio;
                         case "apk": return R.drawable.ic_apk;
                         case "archives": return R.drawable.ic_archive;
-                        case "docs": return R.drawable.ic_doc;
+                        case "docs": {
+                            // 与文件列表共用同一套文档细分映射，避免两处各写一遍
+                            int doc = com.aliya.hyfilemgr.util.DocIcons.iconRes(n);
+                            return doc != 0 ? doc : R.drawable.ic_doc;
+                        }
                     }
                 }
             }

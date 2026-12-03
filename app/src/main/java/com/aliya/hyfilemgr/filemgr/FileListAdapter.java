@@ -20,6 +20,7 @@ import com.aliya.hyfilemgr.R;
 import com.aliya.hyfilemgr.access.AccessUtil;
 import com.aliya.hyfilemgr.access.FileEntry;
 import com.aliya.hyfilemgr.ui.UiKit;
+import com.aliya.hyfilemgr.util.DocIcons;
 import com.aliya.hyfilemgr.util.Exts;
 
 import java.util.HashSet;
@@ -420,7 +421,12 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         if (Exts.isImage(ext)) return R.drawable.ic_img;
         if (Exts.isVideo(ext)) return R.drawable.ic_video;
         if (Exts.isAudio(ext)) return R.drawable.ic_audio;
-        if (Exts.isDoc(ext)) return R.drawable.ic_doc;
+        if (Exts.isDoc(ext)) {
+            // 文档再按常见类型细分（PDF/Word/Excel/PPT/文本/代码/电子书），
+            // 未命中子类型的扩展名（如 latex 以外的冷门格式）回退通用 ic_doc
+            int doc = DocIcons.iconRes(e.name);
+            return doc != 0 ? doc : R.drawable.ic_doc;
+        }
         if (ext.equals("apk")) return R.drawable.ic_apk;
         if (Exts.isArchive(ext)) return R.drawable.ic_archive;
         return R.drawable.ic_file;
@@ -438,7 +444,10 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         if (Exts.isImage(ext)) return 0xFF66BB6A;
         if (Exts.isVideo(ext)) return 0xFFAB47BC;
         if (Exts.isAudio(ext)) return 0xFFFFA726;
-        if (Exts.isDoc(ext)) return 0xFF42A5F5;
+        if (Exts.isDoc(ext)) {
+            int docColor = DocIcons.color(e.name);
+            return docColor != 0 ? docColor : 0xFF42A5F5;
+        }
         if (ext.equals("apk")) return 0xFF26A69A;
         if (Exts.isArchive(ext)) return 0xFFFFCA28;
         return UiKit.color(context, com.google.android.material.R.attr.colorSecondary);
