@@ -96,6 +96,10 @@ dependencies {
     // 项目此前无任何测试；这几块纯函数（文件名/格式化/扩展名判断）是
     // 唯一能低门槛单测的部分——其余方法都直接依赖 Context。
     testImplementation("junit:junit:4.13.2")
+    // 单测里要用真实的 org.json：android.jar 里的只是会抛「not mocked」的桩，
+    // 而版本清单的解析与择优逻辑（UpdateFeed.parse）值得在 JVM 上直接测。
+    // 仅测试期生效，不进 APK。
+    testImplementation("org.json:json:20240303")
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.6.1")

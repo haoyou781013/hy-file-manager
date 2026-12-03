@@ -44,6 +44,7 @@ import com.aliya.hyfilemgr.access.AccessRouter;
 import com.aliya.hyfilemgr.access.AccessUtil;
 import com.aliya.hyfilemgr.access.FileEntry;
 import com.aliya.hyfilemgr.access.SafStrategy;
+import com.aliya.hyfilemgr.update.UpdateFeed.UpdateInfo;
 import com.aliya.hyfilemgr.editor.EditorDraftStore;
 import com.aliya.hyfilemgr.editor.EditorTabState;
 import com.aliya.hyfilemgr.filemgr.FileListAdapter;
@@ -6550,31 +6551,8 @@ public class FileManagerModule extends HyVqModule {
 
     // ══════════ 软件更新 + 关于 ══════════
 
-    /**
-     * 更新清单的端点。
-     *
-     * <p><b>为什么只读 versions.json 而不读 Releases API</b>：
-     * 你说「不管多少个版本都能正常接收最新版」。Releases API 需要
-     * 分页遍历（默认 30 条/页），且「最新 Release」不一定是「最新版本」
-     * （可能有人补发了旧版 Release）。versions.json 里带 versionCode，
-     * 直接取 <b>versionCode 最大</b>的那项，与发布顺序、条数解耦。</p>
-     *
-     * <p>双源：GitHub 优先，失败回落 Gitee（国内网络更稳）。
-     * 两个地址指向同一份 versions.json 内容。</p>
-     */
-    private static final String[] UPDATE_MANIFEST_URLS = {
-            // ① Gitee 优先：国内直连，最稳
-            "https://gitee.com/haoyou781/hy-file-manager/raw/master/versions.json",
-            // ② GitHub 镜像（CDN 加速，走境外但无需翻墙）
-            "https://cdn.jsdelivr.net/gh/haoyou781013/hy-file-manager@main/versions.json",
-            // ③ GitHub 镜像（另一家代理）
-            "https://gh-proxy.com/https://raw.githubusercontent.com"
-                    + "/haoyou781013/hy-file-manager/main/versions.json",
-            // ④ GitHub 原始地址（兜底，需要能直连）
-            "https://raw.githubusercontent.com/haoyou781013/hy-file-manager/main/versions.json",
-    };
-
-    private static final String REPO_GITHUB = "https://github.com/haoyou781013/hy-file-manager";
+    private static final String REPO_GITHUB =
+            com.aliya.hyfilemgr.update.UpdateFeed.REPO_GITHUB;
     private static final String REPO_GITEE = "https://gitee.com/haoyou781/hy-file-manager";
 
     /**
@@ -6933,14 +6911,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /** 解析出的更新信息 */
-    private static final class UpdateInfo {
-        String ver;
-        int code;
-        String date;
-        String body;
-        String apkUrl;
-    }
-
     private String appVersionName() {
         try {
             android.content.pm.PackageInfo pi = ctx.getPackageManager()
@@ -6967,52 +6937,9 @@ public class FileManagerModule extends HyVqModule {
 
     /** 发布日期显示用的空值兜底：清单缺 publishedAt（旧版手工编辑遗漏）时不再出现裸冒号 */
     private UpdateInfo fetchLatestUpdate() {
-        for (String url : UPDATE_MANIFEST_URLS) {
-            java.io.InputStream in = null;
-            java.net.HttpURLConnection conn = null;
-            try {
-                java.net.URL u = new java.net.URL(url);
-                conn = (java.net.HttpURLConnection) u.openConnection();
-                conn.setConnectTimeout(10000);
-                conn.setReadTimeout(15000);
-                conn.setRequestProperty("Accept", "application/json");
-                conn.setRequestProperty("User-Agent", "HYFileManager/" + appVersionName());
-                conn.setInstanceFollowRedirects(true);
-                int code = conn.getResponseCode();
-                if (code != 200) continue;
-                in = conn.getInputStream();
-                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-                String json = new String(bos.toByteArray(),
-                        java.nio.charset.StandardCharsets.UTF_8);
-
-                org.json.JSONObject root = new org.json.JSONObject(json);
-                org.json.JSONArray arr = root.optJSONArray("versions");
-                if (arr == null || arr.length() == 0) continue;
-
-                UpdateInfo best = null;
-                for (int i = 0; i < arr.length(); i++) {
-                    org.json.JSONObject o = arr.optJSONObject(i);
-                    if (o == null) continue;
-                    UpdateInfo it = new UpdateInfo();
-                    it.ver = o.optString("ver", "");
-                    it.code = o.optInt("versionCode", 0);
-                    it.date = o.optString("publishedAt", "");
-                    it.body = o.optString("body", "");
-                    it.apkUrl = o.optString("apkUrl", "");
-                    if (best == null || it.code > best.code) best = it;
-                }
-                if (best != null && best.code > 0) return best;
-            } catch (Throwable t) {
-                android.util.Log.w("HyUpdate", "拉取失败 " + url, t);
-            } finally {
-                if (in != null) try { in.close(); } catch (Throwable ignored) { }
-                if (conn != null) try { conn.disconnect(); } catch (Throwable ignored) { }
-            }
-        }
-        return null;
+        // 清单地址、多源回落、versionCode 择优都在 UpdateFeed 里
+        return com.aliya.hyfilemgr.update.UpdateFeed.fetch(
+                "HYFileManager/" + appVersionName());
     }
 
     /**
@@ -7188,15 +7115,7 @@ public class FileManagerModule extends HyVqModule {
 
     /** 组装下载源顺序：apkUrl（Gitee，实测最快）→ gh-proxy 代理 → GitHub 原始 */
     private java.util.List<String> buildDownloadSources(UpdateInfo info) {
-        java.util.List<String> list = new java.util.ArrayList<>();
-        String ghName = "HYFileManager-" + info.ver + ".apk";
-        if (info.apkUrl != null && !info.apkUrl.isEmpty() && info.apkUrl.startsWith("http")) {
-            list.add(info.apkUrl);
-        }
-        String ghUrl = REPO_GITHUB + "/releases/download/v" + info.ver + "/" + ghName;
-        list.add("https://gh-proxy.com/" + ghUrl);
-        list.add(ghUrl);
-        return list;
+        return com.aliya.hyfilemgr.update.UpdateFeed.buildDownloadSources(info);
     }
 
     /**
