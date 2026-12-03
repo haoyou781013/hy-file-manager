@@ -248,6 +248,8 @@ public class MainActivity extends AppCompatActivity {
         if (module != null) module.onPickBackgroundResult(requestCode, resultCode, data);
         // 图片查看器回传：删除已确认 / 设为背景已选择
         if (module != null) module.onViewerResult(requestCode, resultCode, data);
+        // 相册扫描路径：系统目录选择器结果
+        if (module != null) module.onPickGalleryDirResult(requestCode, resultCode, data);
         if (requestCode != 1005 || resultCode != RESULT_OK || data == null) return;
         android.net.Uri treeUri = data.getData();
         if (treeUri == null) return;

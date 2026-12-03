@@ -711,6 +711,8 @@ public class FileManagerModule extends HyVqModule {
 
     /** SAF 系统文件选择器授权请求码 */
     private static final int REQ_SAF_MOUNT = 1005;
+    /** 相册扫描路径：系统目录选择器请求码 */
+    private static final int REQ_PICK_GALLERY_DIR = 0x4B50;
     private int sortMode = SORT_NAME;
 
     // ── 每个窗格的内存上限：防止长期使用后缓存无限增长 ──
@@ -5589,37 +5591,30 @@ public class FileManagerModule extends HyVqModule {
             addInfoRow(box, "（所有快捷路径已添加）", null, false, null);
         }
 
-        // ── 手动输入 ──
-        box.addView(sectionHeaderInCard("手动输入路径"));
-        final EditText input = new EditText(ctx);
-        input.setHint("/storage/emulated/0/某个目录");
-        input.setSingleLine(true);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        input.setPadding(dp(12), dp(10), dp(12), dp(10));
-        box.addView(input, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addInfoRow(box, "添加此路径", "路径必须以 / 开头", true, v -> {
-            String raw = input.getText().toString();
-            String norm = com.aliya.hyfilemgr.gallery.GalleryPaths.normalize(raw);
-            if (norm == null) {
-                UiKit.toast(ctx, "路径无效：必须以 / 开头");
-                return;
-            }
-            if (!com.aliya.hyfilemgr.gallery.GalleryPaths.isAvailable(norm)) {
-                // 允许添加不存在的目录（可能是还没创建或临时不可访问），但要告知
-                UiKit.toast(ctx, "已添加，但该目录当前不存在");
-            } else {
-                UiKit.toast(ctx, "已添加");
-            }
-            com.aliya.hyfilemgr.gallery.GalleryPaths.add(ctx, norm);
-            hideSettingsDialog();
-            showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings);
-        });
+        // ── 添加扫描路径（卡片式）──
+        //
+        // 三个入口各有分工：
+        //   SAF     —— 能选到 SD 卡、U 盘等外部卷，以及需要系统授予访问权限的目录；
+        //              返回 content:// 树 URI，需要映射回真实路径才能用 File 扫描。
+        //   应用内 —— 直接遍历文件系统，拿到的一定是真实路径，不受 URI 授权限制；
+        //              但受 SELinux/权限约束，进不去的目录会列不出来。
+        //   手动输入 —— 兼容尚未创建、或两个选择器都到不了的路径。
+        View addHeader = sectionHeaderInCard("添加扫描路径");
+        box.addView(addHeader);
 
-        TextView manualTip = settingsTipText();
-        manualTip.setText("支持任意绝对路径。不在内部存储下的目录（如外接 U 盘、"
-                + "/storage 挂载点）也能加，只要系统允许读取。");
-        addTipToGroup(manualTip);
+        addInfoRow(box, "＋ 系统选择器", "从系统文件选择器挑目录，支持 SD 卡与外部卷",
+                true, v -> pickGalleryDirSaf());
+
+        addInfoRow(box, "＋ 应用内浏览", "逐层浏览文件系统，直接得到真实路径",
+                true, v -> showGalleryDirBrowser());
+
+        addInfoRow(box, "＋ 手动输入", "自己填绝对路径，可添加尚未创建的目录",
+                true, v -> showGalleryManualInput());
+
+        TextView addTip = settingsTipText();
+        addTip.setText("系统选择器选中的目录需要系统授予访问权限，授权会持久保存；"
+                + "应用内浏览不受授权限制，但只能列出有读取权限的目录。");
+        addTipToGroup(addTip);
 
         // ── 恢复默认 ──
         addInfoRow(box, "恢复系统默认路径", "清空当前列表，填入系统检测到的相册目录",
@@ -5633,7 +5628,260 @@ public class FileManagerModule extends HyVqModule {
         return box;
     }
 
-    /** 删除路径的确认弹窗 */
+    // ══════════ 添加扫描路径的三个入口 ══════════
+
+    /** 入口一：系统目录选择器（SAF）。选完由 MainActivity 转发回 {@link #onPickGalleryDirResult} */
+    private void pickGalleryDirSaf() {
+        if (hostActivity == null) {
+            UiKit.alert(ctx, "宿主 Activity 不可用，无法打开系统选择器");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+            hostActivity.startActivityForResult(intent, REQ_PICK_GALLERY_DIR);
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("pickGalleryDirSaf", t);
+            UiKit.alert(ctx, "无法打开系统选择器：" + t.getMessage());
+        }
+    }
+
+    /** MainActivity 转发：SAF 目录选择结果 */
+    public void onPickGalleryDirResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQ_PICK_GALLERY_DIR) return;
+        if (resultCode != Activity.RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null) return;
+        // 不取持久化 URI 授权：相册扫描走的是 GalleryPaths 里的真实路径 +
+        // File.listFiles()，靠 MANAGE_EXTERNAL_STORAGE 读，不经过 SAF URI。
+        // 取了反而有副作用：授权被弃置不释放，累积到系统上限（约 128/512 条）
+        // 后静默失败；且 listGrantedMounts 枚举 persistedUriPermissions，
+        // 会让这个相册目录额外出现在侧边栏「挂载」列表里。
+        String path = safUriToPath(uri);
+        if (path == null) {
+            // 云盘、媒体库等 provider 的 docId 不是文件系统路径，无法用 File 扫描
+            UiKit.toast(ctx, "该位置无法映射为本地路径，请改用应用内浏览");
+            return;
+        }
+        addGalleryPathAndRefresh(path);
+    }
+
+    /**
+     * content:// 树 URI → 真实文件系统路径。
+     *
+     * <p>docId 形如 {@code primary:DCIM/Camera} 或 {@code 1A2B-3C4D:Photos}：
+     * 冒号前是存储卷标识，冒号后是卷内相对路径。</p>
+     *
+     * @return 可访问的真实路径；无法映射（云盘、媒体库等）返回 null
+     */
+    private String safUriToPath(Uri uri) {
+        try {
+            String docId = extractTreeDocId(uri);
+            if (docId == null) return null;
+            int colon = docId.indexOf(':');
+            if (colon < 0) return null;
+            String volume = docId.substring(0, colon);
+            // docId 的路径部分已经是解码后的原始路径（如 "primary:DCIM/My 100%"），
+            // 再做 Uri.decode 属于二次解码：含字面 % 会抛异常，含 %XX 形态
+            // 会被解码成另一个路径，等于把「1 00%」目录加到错误的位置。
+            String rel = docId.substring(colon + 1);
+
+            String base;
+            if ("primary".equalsIgnoreCase(volume)) {
+                base = Environment.getExternalStorageDirectory().getAbsolutePath();
+            } else if ("home".equalsIgnoreCase(volume)) {
+                // 部分 provider（如 Termux）用 home: 前缀，不对应真实路径
+                return null;
+            } else {
+                // 可移动卷（SD 卡 / U 盘）：卷标识就是 /storage 下的目录名
+                base = "/storage/" + volume;
+                if (!new File(base).isDirectory()) return null;
+            }
+            if (rel.isEmpty()) return base;
+            String path = base + "/" + rel;
+            return new File(path).isDirectory() ? path : null;
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("safUriToPath", t);
+            return null;
+        }
+    }
+
+    /**
+     * 从 URI 里取出 tree docId，兼容 API 23。
+     *
+     * <p>{@code DocumentsContract.isTreeUri} / {@code getTreeDocumentId} 都是 API 24+。
+     * API 23 会落到 {@code getDocumentId}，而它只认 {@code document/} 段，
+     * 对 {@code tree/} 段直接抛 IllegalArgumentException —— 表现为 Android 6.0 上
+     * SAF 入口恒返回「无法映射为本地路径」。</p>
+     */
+    private String extractTreeDocId(Uri uri) {
+        if (Build.VERSION.SDK_INT >= 24 && DocumentsContract.isTreeUri(uri)) {
+            String id = DocumentsContract.getTreeDocumentId(uri);
+            if (id != null && !id.isEmpty()) return id;
+        }
+        // 手动从路径段取：content://<authority>/tree/<docId>
+        // getPathSegments 会把 %3A 自动解码回 ":"，正好是我们要的明文 docId
+        java.util.List<String> segs = uri.getPathSegments();
+        if (segs != null) {
+            for (int i = 0; i + 1 < segs.size(); i++) {
+                if ("tree".equals(segs.get(i))) return segs.get(i + 1);
+            }
+        }
+        // 最后回退到 document URI（content://<authority>/document/<docId>）
+        try {
+            return DocumentsContract.getDocumentId(uri);
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("extractTreeDocId", t);
+            return null;
+        }
+    }
+
+    /** 入口二：应用内目录浏览。只列目录，顶部一行确认当前目录 */
+    private void showGalleryDirBrowser() {
+        final String[] curPath = { Environment.getExternalStorageDirectory().getAbsolutePath() };
+
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(sectionHeaderInCard("选择目录"));
+
+        final TextView pathLabel = new TextView(ctx);
+        pathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        pathLabel.setTextColor(UiKit.color(ctx,
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        pathLabel.setSingleLine(true);
+        pathLabel.setEllipsize(android.text.TextUtils.TruncateAt.START);
+        pathLabel.setPadding(dp(4), 0, dp(4), dp(6));
+        box.addView(pathLabel);
+
+        final LinearLayout listBox = new LinearLayout(ctx);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
+        sv.addView(listBox);
+        box.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(320)));
+
+        final android.app.Dialog d = UiKit.glassDialog(ctx, box);
+        // Dialog 关掉后，仍在跑的列表线程不该再往上建一屏 View
+        final boolean[] alive = {true};
+        d.setOnDismissListener(dd -> alive[0] = false);
+
+        final Runnable[] reload = new Runnable[1];
+        reload[0] = () -> {
+            pathLabel.setText(curPath[0]);
+            listBox.removeAllViews();
+            // 读目录是只读操作，走读队列（2 线程），不占用写队列、也不裸开线程
+            runReadTask(() -> {
+                java.util.List<String[]> items = new java.util.ArrayList<>();
+                try {
+                    AccessResult r = com.aliya.hyfilemgr.access.AccessRouter.list(ctx, curPath[0]);
+                    if (r != null && r.entries != null) {
+                        for (FileEntry e : r.entries) {
+                            // 隐藏目录不列：相册扫描路径几乎不会是 .xxx，列出来只增长列表
+                            if (e.name.startsWith(".")) continue;
+                            if (e.isDir()) items.add(new String[]{ e.name, e.path });
+                        }
+                    }
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("showGalleryDirBrowser", t);
+                }
+                handler.post(() -> {
+                    if (detached || !alive[0]) return;
+                    // 确认当前目录
+                    listBox.addView(buildIconRow(R.drawable.ic_checklist,
+                            "选择此目录", curPath[0], v -> {
+                        UiKit.dismissWithAnim(d);
+                        addGalleryPathAndRefresh(curPath[0]);
+                    }));
+                    File up = new File(curPath[0]).getParentFile();
+                    if (up != null && up.canRead()) {
+                        listBox.addView(buildIconRow(R.drawable.ic_arrow_upward,
+                                "上级目录", up.getAbsolutePath(), v -> {
+                            curPath[0] = up.getAbsolutePath();
+                            reload[0].run();
+                        }));
+                    }
+                    if (items.isEmpty()) {
+                        TextView empty = new TextView(ctx);
+                        empty.setText("（这里没有可进入的子目录）");
+                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        empty.setTextColor(UiKit.color(ctx,
+                                com.google.android.material.R.attr.colorOnSurfaceVariant));
+                        empty.setPadding(dp(8), dp(10), dp(8), dp(10));
+                        listBox.addView(empty);
+                    }
+                    for (String[] it : items) {
+                        listBox.addView(buildIconRow(R.drawable.ic_folder,
+                                it[0], null, v -> {
+                            curPath[0] = it[1];
+                            reload[0].run();
+                        }));
+                    }
+                });
+            });
+        };
+        reload[0].run();
+        d.show();
+    }
+
+    /** 入口三：手动输入绝对路径 */
+    private void showGalleryManualInput() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(4));
+        box.addView(sectionHeaderInCard("手动输入路径"));
+
+        final EditText input = new EditText(ctx);
+        input.setHint("/storage/emulated/0/某个目录");
+        input.setSingleLine(true);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        input.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
+        input.setHintTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOutline));
+        input.setPadding(dp(8), dp(10), dp(8), dp(10));
+        box.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final android.app.Dialog d = UiKit.glassDialog(ctx, box);
+        LinearLayout btns = new LinearLayout(ctx);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(android.view.Gravity.END);
+        btns.setPadding(dp(8), dp(6), dp(8), dp(4));
+        btns.addView(textButton("取消", v -> UiKit.dismissWithAnim(d)));
+        btns.addView(textButton("添加", v -> {
+            String norm = com.aliya.hyfilemgr.gallery.GalleryPaths.normalize(
+                    input.getText().toString());
+            if (norm == null) {
+                UiKit.toast(ctx, "路径无效：必须以 / 开头");
+                return;
+            }
+            d.dismiss();
+            addGalleryPathAndRefresh(norm);
+        }));
+        box.addView(btns);
+        d.show();
+    }
+
+    /** 统一的「加入路径 + 刷新设置页」收口，三个入口共用 */
+    private void addGalleryPathAndRefresh(String rawPath) {
+        String path = com.aliya.hyfilemgr.gallery.GalleryPaths.normalize(rawPath);
+        if (path == null) {
+            UiKit.toast(ctx, "路径无效：必须以 / 开头");
+            return;
+        }
+        // GalleryPaths.add 对重复路径静默返回，所以去重要在这里判，
+        // 否则重复添加也提示「已添加」，用户以为换了个目录。
+        if (com.aliya.hyfilemgr.gallery.GalleryPaths.load(ctx).contains(path)) {
+            UiKit.toast(ctx, "该路径已在列表中");
+            return;
+        }
+        boolean exists = com.aliya.hyfilemgr.gallery.GalleryPaths.isAvailable(path);
+        com.aliya.hyfilemgr.gallery.GalleryPaths.add(ctx, path);
+        UiKit.toast(ctx, exists ? "已添加" : "已添加，但该目录当前不存在");
+        // 原地重建而不是 hide+show：后者是 SETTINGS→FILES→SETTINGS 两次切页，
+        // 中间会滑入一次文件列表再切回来，看着整页闪一下。
+        rebuildSettingsContent(this::buildGalleryPathsSettings);
+    }
     private void confirmRemoveGalleryPath(final String path, String shown, Runnable onDone) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -9375,6 +9623,60 @@ public class FileManagerModule extends HyVqModule {
             s2.setPadding(0, dp(2), 0, 0);
             row.addView(s2);
         }
+        row.setOnClickListener(onClick);
+        return row;
+    }
+
+    /**
+     * 带矢量图标的可点行：图标 + 标题 + 可选副标题。
+     *
+     * <p>与 {@link #buildSimpleRow} 同构，多一个 20dp 图标，
+     * 用于目录浏览这种需要区分「文件夹 / 上级 / 确认」语义的列表。</p>
+     */
+    private View buildIconRow(int iconRes, String title, String subtitle,
+                              View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+        applyCardSurface(row, -1, false);
+        row.setClickable(true);
+
+        ImageView icon = new ImageView(ctx);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(UiKit.color(ctx,
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        int s = dp(20);
+        row.addView(icon, new LinearLayout.LayoutParams(s, s));
+
+        LinearLayout textCol = new LinearLayout(ctx);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMarginStart(dp(10));
+
+        TextView t = new TextView(ctx);
+        t.setText(title);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTextColor(UiKit.color(ctx,
+                com.google.android.material.R.attr.colorOnSurface));
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textCol.addView(t);
+
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView s2 = new TextView(ctx);
+            s2.setText(subtitle);
+            s2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            s2.setTextColor(UiKit.color(ctx,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant));
+            s2.setSingleLine(true);
+            s2.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            s2.setPadding(0, dp(2), 0, 0);
+            textCol.addView(s2);
+        }
+        row.addView(textCol, colLp);
+
         row.setOnClickListener(onClick);
         return row;
     }
