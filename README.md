@@ -1,10 +1,10 @@
 # HY文件管理
 
 Android 双窗格文件管理器。支持 11 种压缩格式的创建与解压、内置文本编辑器、
-媒体播放器（手势控制 · 弹幕 · HLS）、图片查看与 APK 解析。
+媒体播放器（手势控制 · 弹幕 · HLS / DASH）、相册扫描与图片查看、APK 解析。
 
 - **仓库**：[GitHub](https://github.com/haoyou781013/hy-file-manager) · [Gitee](https://gitee.com/haoyou781/hy-file-manager)
-- **当前版本**：1.0.7（versionCode 13）
+- **当前版本**：1.0.8（versionCode 14）
 - **包名**：`com.aliya.hyfilemgr`
 - **最低系统**：Android 6.0（API 23）
 
@@ -28,6 +28,8 @@ Android 双窗格文件管理器。支持 11 种压缩格式的创建与解压�
 - 状态栏透明，背景图可一直铺到状态栏后面
 - 界面主题（默认 / 工业风格）、明暗模式（跟随系统 / 亮 / 暗）
 - 存储管理页：内部存储总量 + 应用占用明细，各项可单独清理
+- 图标采用 Material Symbols（59 个），文档按类型区分 7 种图标与配色
+- 页面切换采用整页左右平移（对齐 Material shared axis），进出方向相反
 
 ### 压缩
 | 操作 | 支持的格式 |
@@ -37,7 +39,8 @@ Android 双窗格文件管理器。支持 11 种压缩格式的创建与解压�
 | 内部浏览 | zip · 7z · rar · tar 家族（可直接查看包内结构，无需解压） |
 
 - 加密压缩（zip AES / 7z AES256），解压时自动识别并询问口令
-- 解压炸弹防护：条目数上限、单文件 1GB、总量 4GB、压缩比检测
+- 解压炸弹防护：条目数上限、单文件 1GB（rar 除外）、总量 4GB 或空闲空间 80%
+- 压缩比预检：仅 zip 支持，且依赖包头声明值（可伪造），只作早期拦截
 - 定点提取单个条目（「解到对侧」不整包解压）
 
 ### 媒体播放器
@@ -80,10 +83,16 @@ Android 双窗格文件管理器。支持 11 种压缩格式的创建与解压�
 - 长按加速倍速、双击跳转时长、横向滑动灵敏度
 - 一键恢复默认
 
+### 图片与相册
+- 图片查看器：左右滑动切换同目录图片、双指缩放、长按切换画质
+- 相册扫描路径：三个添加入口（系统选择器 / 应用内浏览 / 手动输入），扫描深度 1–3 层
+- 大图解码有内存预算与像素硬闸（超过 1600 万像素自动降为高清）
+
 ### 其他
 - 文本编辑器：多标签、撤销/重做、正则查找替换、GBK/UTF-8 编码处理
-- 图片查看、字体预览、APK 图标解析
+- 字体预览、APK 图标解析
 - SAF 授权目录挂载、root 路径浏览（需 root）
+- 调试模式：关于页版本号连点 7 次，日志等级 / 内存占用 / 崩溃日志集中在「调试工具」页
 
 ---
 
@@ -110,9 +119,9 @@ export ANDROID_HOME=/path/to/android-sdk
 | 用途 | 工具 |
 |---|---|
 | 代码生成与重构 | DeepSeek 系列模型 |
-| 代码审查（8 角色并行，两轮共 16 路） | DeepSeek 系列模型 |
+| 代码审查（按职责分区并行，每轮带行号问题清单） | DeepSeek 系列模型 |
 | 文档整理与一致性核对 | DeepSeek 系列模型 |
-| 构建工具链 | Gradle 8.7 / AGP 8.5.2 / JDK 17 |
+| 构建工具链 | Gradle 8.14 / AGP 8.9.3 / JDK 17 |
 | aapt2 | 自行编译的 aarch64 版本 2.20-android-16.0.0_r4 |
 
 所有 AI 产出的代码均经过：
@@ -126,14 +135,22 @@ export ANDROID_HOME=/path/to/android-sdk
 
 ### 测试
 
-`gradle testReleaseUnitTest`，71 个用例：
+`gradle testReleaseUnitTest`，196 个用例：
 
 | 测试类 | 用例 | 覆盖 |
 |---|---|---|
-| `FileNamesTest` | 24 | 文件名解析与自然排序 |
+| `SettingsFormatTest` | 26 | 设置项文案与格式化 |
+| `FsDiagTest` | 25 | 异常分类 |
 | `PlayerReducerTest` | 24 | 播放器状态机 |
+| `FileNamesTest` | 24 | 文件名解析与自然排序 |
+| `ArchivePathsTest` | 19 | 压缩包虚拟路径解析 |
 | `GestureControllerTest` | 19 | 手势判定纯函数 |
-| `PlayerSettingsTest` | 4 | 播放器设置默认值 |
+| `MemoryBudgetTest` | 16 | 图片解码内存估算 |
+| `GalleryPathsTest` | 15 | 相册路径规范化与增删 |
+| `DocIconsTest` | 11 | 文档图标与配色映射 |
+| `DebugModeTest` | 9 | 调试模式连点计数 |
+| `PlayerSettingsTest` | 6 | 播放器设置默认值 |
+| `AnrWatcherTest` | 2 | ANR 监控 |
 
 播放器重构时把核心逻辑抽成**纯函数**（不依赖 `Context` / View / `Player`），
 所以能在 JVM 上直接测——例如「双击落在 2/3 边界算哪个分区」
@@ -146,18 +163,21 @@ export ANDROID_HOME=/path/to/android-sdk
 MediaPlayerActivity          装配 + 生命周期
 ├── GestureController        手势识别（只发事件，不执行）
 ├── GestureSink              手势语义出口
-├── PlayerUiState            不可变状态（17 字段）
-├── PlayerEvent              15 种语义事件
-├── PlayerReducer            纯函数 reduce(state, event)
 ├── PlayerSettings           可配置参数（SharedPreferences）
 ├── DanmakuView              弹幕渲染（自绘，支持滚动/顶部/底部）
-└── PlayerCore               ExoPlayer 工厂（HLS / 请求头 / zip 内媒体）
+├── PlayerCore               ExoPlayer 工厂（HLS / DASH / 请求头 / zip 内媒体）
+├── PlayerUiState            不可变状态（17 字段）        已实现，未接线
+├── PlayerEvent              15 种语义事件               已实现，未接线
+└── PlayerReducer           纯函数 reduce(state, event)  已实现，未接线
 ```
 
 关键点：
-- 手势层不知道 `player` 存在，通过 `GestureSink` 发语义事件
-- 所有状态变化走 `reduce()`，UI 由状态派生，避免「图标显示暂停但实际在播」
+- 手势层不知道 `player` 存在，通过 `GestureSink` 发语义事件（已接线）
 - 参数不硬编码，用户可在设置里调
+- **状态机三件套（`PlayerUiState` / `PlayerEvent` / `PlayerReducer`）已实现且有单测，
+  但尚未接入 `MediaPlayerActivity`**：界面状态仍由 Activity 自己的可变字段维护，
+  `PlayerUiState` 注释里提到的 `PlayerRenderer` 也还不存在。
+  接入是独立的后续工作，在那之前修改这几个类不会影响应用行为。
 
 设计文档见 [`docs/PLAYER-REDESIGN-V2.md`](docs/PLAYER-REDESIGN-V2.md)
 与 [`docs/PLAYER-BASELINE.md`](docs/PLAYER-BASELINE.md)。
@@ -201,10 +221,13 @@ FUSE 的拦截规则按字符串匹配认不出这是 `Android/data`，而 Linux
 
 ## 隐私
 
-所有文件操作均在本地完成，不上传任何数据。
+所有文件操作均在本地完成，不上传任何文件内容。
 
-**唯一的网络请求**是「设置 → 软件更新 → 检查更新」，按以下顺序依次尝试
-拉取 `versions.json`，任一成功即停止：
+网络请求只有两类，都由你主动触发：
+
+**① 检查更新 / 下载新版本**（设置 → 软件更新）
+
+按以下顺序依次尝试拉取 `versions.json`，任一成功即停止：
 
 1. `gitee.com`（国内直连，首选）
 2. `cdn.jsdelivr.net`（GitHub 镜像）
@@ -212,7 +235,14 @@ FUSE 的拦截规则按字符串匹配认不出这是 `Android/data`，而 Linux
 4. `raw.githubusercontent.com`（GitHub 原始地址，兜底）
 
 下载新版本 APK 时同样只访问上述域名（GitHub Release 走 1、3、4）。
-请求中只带 User-Agent（含版本号），不发送设备标识或任何文件内容。
+这些请求只带 User-Agent（含版本号），不发送设备标识或文件内容。
+
+**② 问题反馈**（设置 → 问题反馈）
+
+仅在点击提交时发生：内容会发到项目的 GitHub Issues
+（`api.github.com`）。正文末尾附带设备型号、系统版本（API 级别）、
+CPU 架构与应用版本，用于定位问题；**不包含文件路径、文件内容或
+任何存储数据**。不提交则不发送任何请求。
 
 ---
 
