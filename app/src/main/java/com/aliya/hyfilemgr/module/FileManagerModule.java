@@ -44,6 +44,8 @@ import com.aliya.hyfilemgr.access.AccessRouter;
 import com.aliya.hyfilemgr.access.AccessUtil;
 import com.aliya.hyfilemgr.access.FileEntry;
 import com.aliya.hyfilemgr.access.SafStrategy;
+import com.aliya.hyfilemgr.sidebar.MountEntry;
+import com.aliya.hyfilemgr.sidebar.SafMounts;
 import com.aliya.hyfilemgr.update.UpdateFeed.UpdateInfo;
 import com.aliya.hyfilemgr.editor.EditorDraftStore;
 import com.aliya.hyfilemgr.editor.EditorTabState;
@@ -11194,26 +11196,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /** 侧边栏合并列表条目：根目录/内部存储/SAF授权目录统一建模（FCL 式"类挂载"） */
-    private static final class MountEntry {
-        final String id;        // "root" / "storage" / SAF uri 字符串
-        final String title;
-        final String subtitle;  // 存储占用或 uri
-        final int iconRes;
-        final boolean deletable; // 仅 SAF 授权项可左滑删除
-        final boolean enterable; // 可映射真实路径直接进入
-        final String target;    // 真实路径（displayPath）；不可进入时打开走 id(uri)
-        MountEntry(String id, String title, String subtitle, int iconRes,
-                   boolean deletable, boolean enterable, String target) {
-            this.id = id;
-            this.title = title;
-            this.subtitle = subtitle;
-            this.iconRes = iconRes;
-            this.deletable = deletable;
-            this.enterable = enterable;
-            this.target = target;
-        }
-    }
-
     /** 写入布尔偏好（异步，同 {@link #savePrefInt} 的理由） */
     private void savePrefBool(String key, boolean value) {
         PREF_HANDLER.post(() -> {
@@ -11246,11 +11228,13 @@ public class FileManagerModule extends HyVqModule {
         }
         // SAF 授权目录（临时开关 SHOW_SAF_MOUNTS=false 时隐藏，授权数据保留，改回 true 恢复）
         if (SHOW_SAF_MOUNTS) {
-            for (String[] m : listGrantedMounts()) {
-                boolean enterable = "1".equals(m[2]);
-                // id = content:// uri（删除授权需 Uri.parse(id)；排序持久化也更稳定）；
-                // target = displayPath 真实路径（可进入时直接切窗格路径）
-                list.add(new MountEntry(m[3], m[0], m[1], R.drawable.ic_folder, true, enterable, m[1]));
+            SafMounts.Scan scan = SafMounts.list(ctx);
+            mountLoadError = scan.error;
+            for (SafMounts.Grant g : scan.grants) {
+                // id 用 content:// uri（删除授权要 Uri.parse(id)，排序持久化也更稳定）；
+                // target 用 displayPath（可进入时直接切窗格路径）
+                list.add(new MountEntry(g.uri, g.name, g.displayPath,
+                        R.drawable.ic_folder, true, g.enterable, g.displayPath));
             }
         }
         String order = fmPrefs().getString("nav_mount_order", "");
@@ -11575,119 +11559,6 @@ public class FileManagerModule extends HyVqModule {
      * 文件选择器对本软件"允许访问"过的目录（SAF per-app 授权）。
      * 返回 {显示名, 真实路径或uri, 是否可进入(1/0)}。
      */
-    private List<String[]> listGrantedMounts() {
-        List<String[]> out = new ArrayList<>();
-        mountLoadError = null; // 诊断：授权列表加载异常（错误可见性）
-        try {
-            List<android.content.UriPermission> perms = ctx.getContentResolver().getPersistedUriPermissions();
-            if (perms == null) return out;
-            for (android.content.UriPermission up : perms) {
-                try { // 单项异常不中断整体（避免一个坏 uri 导致整个授权列表消失）
-                if (up == null || !up.isReadPermission()) continue;
-                Uri uri = up.getUri();
-                if (uri == null) continue;
-                String docId = null;
-                // isTreeUri 需 API 24；低版本一律按普通 document uri 处理
-                if (Build.VERSION.SDK_INT >= 24 && DocumentsContract.isTreeUri(uri)) {
-                    docId = DocumentsContract.getTreeDocumentId(uri);
-                } else if (DocumentsContract.isDocumentUri(ctx, uri)) {
-                    docId = DocumentsContract.getDocumentId(uri);
-                }
-                if (docId == null) continue;
-                // Android 外部存储授权（primary:xxx → /storage/emulated/0/xxx）
-                String path = null;
-                if (docId.startsWith("primary")) {
-                    String seg = docId.substring("primary".length());
-                    while (seg.startsWith(":")) seg = seg.substring(1);
-                    String base = Environment.getExternalStorageDirectory().getAbsolutePath();
-                    path = seg.isEmpty() ? base : base + "/" + Uri.decode(seg);
-                }
-                String name = null;
-                // 优先查 provider 的 DISPLAY_NAME（友好名，同 MT：TermuxHome / cmoera theme）
-                try {
-                    // 注意1：buildDocumentUriUsingTree 内部 appendPath 会对 docId 二次编码
-                    // （%2F → %252F），Termux 这类 docId 含 %2F 编码路径的 provider 会匹配失败。
-                    // 注意2（真机实测 2026-08-16）：getTreeDocumentId 返回的是**解码后**明文
-                    // （%2F → /），直接拼接会让 uri path 分段错乱（/tree/home:/data/... 被拆段）
-                    // 导致 provider 解析失败（Termux 显示名一直回退 "home" 的根因）。
-                    // 正解：从原始 uri 字符串提取**编码态** treeId（%2F 原样）再拼接。
-                    Uri docUri;
-                    if (Build.VERSION.SDK_INT >= 24 && DocumentsContract.isTreeUri(uri)) {
-                        String auth = uri.getAuthority();
-                        String us = uri.toString();
-                        int ti = us.indexOf("/tree/");
-                        String encTree = ti >= 0 ? us.substring(ti + "/tree/".length()) : null;
-                        docUri = encTree != null && !encTree.isEmpty()
-                                ? Uri.parse("content://" + auth + "/tree/" + encTree
-                                        + "/document/" + encTree)
-                                : uri;
-                    } else {
-                        docUri = uri;
-                    }
-                    android.database.Cursor c = ctx.getContentResolver().query(docUri,
-                            new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null);
-                    if (c != null) {
-                        try {
-                            if (c.moveToFirst()) {
-                                String dn = c.getString(0);
-                                if (dn != null && !dn.isEmpty()) name = dn;
-                            }
-                        } finally {
-                            c.close();
-                        }
-                    }
-                } catch (Throwable t) {
-                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("listGrantedMounts", t);
-                }
-                if (name == null || name.isEmpty()) {
-                    // 回退：解码 docId 取末段（避免 %2F 编码乱码）
-                    String decoded = Uri.decode(docId);
-                    if (decoded != null) {
-                        int slash = decoded.lastIndexOf('/');
-                        name = slash >= 0 ? decoded.substring(slash + 1) : decoded;
-                    }
-                    if (name == null || name.isEmpty()) name = docId;
-                }
-                if (path != null && path.equals(Environment.getExternalStorageDirectory().getAbsolutePath())) {
-                    name = "存储根目录"; // primary 根
-                }
-                // 副标题：具体目录路径（对齐 MT 灰色小字），非 primary 也映射可读路径而非 content:// uri
-                String displayPath = path;
-                boolean enterable = path != null;
-                if (displayPath == null) {
-                    String dec = Uri.decode(docId);
-                    if (dec != null && !dec.isEmpty()) {
-                        int ci = dec.indexOf(':');
-                        if (ci > 0) {
-                            // 卷号:路径（如 BA73-022B:DCIM）→ /storage/卷号/路径
-                            String vol = dec.substring(0, ci);
-                            String seg = dec.substring(ci + 1);
-                            displayPath = "/storage/" + vol + (seg.isEmpty() ? "" : "/" + seg);
-                        } else {
-                            displayPath = dec; // 绝对路径（如 /data/data/com.termux/files/home 或 /storage/BA73-022B）
-                        }
-                    }
-                    if (displayPath == null) displayPath = uri.toString();
-                    // MT 行为：真实路径可读则直接进入（如 ZeroTermux 数据在外部卷 /storage/BA73-022B）
-                    try {
-                        File f = new File(displayPath);
-                        enterable = f.isDirectory() && f.canRead();
-                    } catch (Throwable t) {
-                        enterable = false;
-                    }
-                }
-                // 第4元素 = 原始 content:// uri（删除授权/系统文件管理器打开必须用 uri，不能用路径）
-                out.add(new String[]{name, displayPath, enterable ? "1" : "0", uri.toString()});
-                } catch (Throwable t) { // 单项异常记录诊断，不中断整体
-                    if (mountLoadError == null) mountLoadError = String.valueOf(t);
-                }
-            }
-        } catch (Throwable t) {
-            mountLoadError = String.valueOf(t);
-        }
-        return out;
-    }
-
     private void showNewFolderDialog() {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
