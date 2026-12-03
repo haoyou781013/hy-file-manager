@@ -586,10 +586,23 @@ public class FileManagerModule extends HyVqModule {
      * 总感知约 200ms，符合 Material「transition ≤300ms」的约束。</p>
      */
     private static final int ANIM_DIR_FADE_OUT = 90;
-    /** 文件 ↔ 设置 内容区切换时长 */
-    private static final int ANIM_MODE_SWITCH = 180;
-    /** 内容区切换的横向位移距离（dp）。统一在此调参，不要在分支里写魔法数 */
-    private static final int ANIM_MODE_SHIFT_DP = 24;
+    /**
+     * 内容区整页切换的过渡规格，对齐 AiCode 的 PageMotion（Material shared axis X）。
+     *
+     * <p>两页**同向**横移容器宽的 25%：退场快速淡出(90ms)，入场延迟 60ms 再淡入(200ms)。
+     * 两者错开，两页几乎不同时可见，避免重叠期混色发糊。</p>
+     *
+     * <p>为什么同向而不是「新页盖旧页」：入场内容恒在上层（后 add 的在上），
+     * 若做成相向运动，返回方向会把该露出的页压在下面。同向平移不依赖 z 序。</p>
+     */
+    private static final int ANIM_MODE_SWITCH = 260;
+    /** 横移幅度占容器宽的比例。整屏位移在大屏上像「甩」页，四分之一足够表达方向 */
+    private static final float ANIM_MODE_SLIDE_FRACTION = 0.25f;
+    /** 退场淡出时长（比入场快，让旧页尽快让位） */
+    private static final int ANIM_MODE_FADE_OUT = 90;
+    /** 入场淡入时长与延迟 */
+    private static final int ANIM_MODE_FADE_IN = 200;
+    private static final int ANIM_MODE_FADE_IN_DELAY = 60;
     /**
      * 底部功能栏高度。
      *
@@ -611,6 +624,15 @@ public class FileManagerModule extends HyVqModule {
      * 因此本字段用于显式判零：为 0 时跳过所有自定义动画。</p>
      */
     private static float animScale = 1f;
+
+    /**
+     * 正在跑的内容区转场动画。
+     *
+     * <p>用 AnimatorSet 而非 ViewPropertyAnimator：后者一个 View 只有一个 animator，
+     * 位移(260ms)与透明度(90/200ms + 60ms 延迟)无法用不同参数同时跑。
+     * 保留引用是为了快速连点时能 cancel 上一轮的，否则两层会叠着动。</p>
+     */
+    private android.animation.Animator contentSwitchAnim;
 
     /**
      * 本窗格是否还没播过入场动画（每次冷启动只播一次）。
@@ -8473,31 +8495,86 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /**
-     * 内容区进入动画：从一侧滑入 + 淡入。
+     * 内容区整页转场：两页同向横移 + 错峰淡入淡出。
      *
-     * @param fromRight true 从右侧进入（进设置/相册），false 从左侧进入（回文件列表）
-     * @param animate   false 时直接落到终态（首次进入、或系统关闭动画）
+     * <p>规格对齐 AiCode 的 PageMotion：位移取容器宽的 25%，退场 90ms 快速淡出，
+     * 入场延迟 60ms 再淡入 200ms。两者错开，两页几乎不同时可见。</p>
+     *
+     * <p>用 AnimatorSet 而非 {@code view.animate()}：后者一个 View 只有一个
+     * animator，位移与透明度无法用不同时长/延迟。也不乘 animScale ——
+     * 系统会按「动画时长缩放」自动缩放 ObjectAnimator，再乘一次就双重缩放。</p>
+     *
+     * @param forward true = 进入子页（设置/相册，从右滑入），false = 回文件列表（从左滑入）
+     * @param animate false 时直接落到终态（首次进入、或系统关闭动画）
      */
-    private void animateContentViewIn(View v, boolean fromRight, boolean animate) {
-        v.animate().cancel();
-        v.setVisibility(View.VISIBLE);
+    private void animateContentSwitch(final View inView, final View outView,
+                                      boolean forward, boolean animate) {
+        // 快速连点时先停上一轮，否则两层会叠着动
+        if (contentSwitchAnim != null) {
+            contentSwitchAnim.cancel();
+            contentSwitchAnim = null;
+        }
         if (!animate || animScale <= 0f) {
-            v.setAlpha(1f);
-            v.setTranslationX(0f);
+            if (outView != null) resetViewToHidden(outView);
+            if (inView != null) {
+                inView.animate().cancel();
+                inView.setVisibility(View.VISIBLE);
+                inView.setAlpha(1f);
+                inView.setTranslationX(0f);
+            }
             return;
         }
-        v.setAlpha(0f);
-        v.setTranslationX(dp(fromRight ? ANIM_MODE_SHIFT_DP : -ANIM_MODE_SHIFT_DP));
-        // 时长不乘 animScale：ViewPropertyAnimator 的时长由系统按
-        // 「动画时长缩放」自动缩放，这里再乘一次会双重缩放。
-        // animScale 只用来判零（上面那个 animScale <= 0f 分支）。
-        v.animate().alpha(1f).translationX(0f)
-                .setDuration(ANIM_MODE_SWITCH)
-                // Material 标准减速曲线（起步快、收尾慢，与系统转场一致）。
-                // 原来用 DecelerateInterpolator，它是匀减速，收尾偏生硬。
-                .setInterpolator(new androidx.interpolator.view.animation
-                        .FastOutSlowInInterpolator())
-                .start();
+
+        int w = contentWrapRef != null ? contentWrapRef.getWidth() : 0;
+        if (w <= 0) w = ctx.getResources().getDisplayMetrics().widthPixels;
+        final float dist = w * ANIM_MODE_SLIDE_FRACTION;
+        final androidx.interpolator.view.animation.FastOutSlowInInterpolator curve =
+                new androidx.interpolator.view.animation.FastOutSlowInInterpolator();
+
+        java.util.List<android.animation.Animator> anims = new java.util.ArrayList<>(4);
+
+        // 退场：同向滑走 + 快速淡出
+        if (outView != null) {
+            android.animation.ObjectAnimator ox = android.animation.ObjectAnimator.ofFloat(
+                    outView, "translationX", 0f, forward ? -dist : dist);
+            ox.setDuration(ANIM_MODE_SWITCH);
+            ox.setInterpolator(curve);
+            android.animation.ObjectAnimator oa = android.animation.ObjectAnimator.ofFloat(
+                    outView, "alpha", 1f, 0f);
+            oa.setDuration(ANIM_MODE_FADE_OUT);
+            anims.add(ox);
+            anims.add(oa);
+        }
+
+        // 入场：从反方向滑入 + 延迟淡入
+        if (inView != null) {
+            inView.animate().cancel();   // 清掉可能残留的 ViewPropertyAnimator
+            inView.setVisibility(View.VISIBLE);
+            inView.setAlpha(0f);
+            inView.setTranslationX(forward ? dist : -dist);
+            android.animation.ObjectAnimator ix = android.animation.ObjectAnimator.ofFloat(
+                    inView, "translationX", inView.getTranslationX(), 0f);
+            ix.setDuration(ANIM_MODE_SWITCH);
+            ix.setInterpolator(curve);
+            android.animation.ObjectAnimator ia = android.animation.ObjectAnimator.ofFloat(
+                    inView, "alpha", 0f, 1f);
+            ia.setDuration(ANIM_MODE_FADE_IN);
+            ia.setStartDelay(ANIM_MODE_FADE_IN_DELAY);
+            anims.add(ix);
+            anims.add(ia);
+        }
+
+        android.animation.AnimatorSet set = new android.animation.AnimatorSet();
+        set.playTogether(anims);
+        set.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                contentSwitchAnim = null;
+                // 退场页动画结束后才能隐藏：提前 GONE 会让位移看不见
+                if (outView != null) resetViewToHidden(outView);
+            }
+        });
+        contentSwitchAnim = set;
+        set.start();
     }
 
     private void setContentMode(ContentMode target) {
@@ -8511,27 +8588,29 @@ public class FileManagerModule extends HyVqModule {
 
         // ── 内容区切换 ──
         //
-        // 分三步，职责单一：
-        //   1. resetViewToHidden：三个视图里非目标的一律复位并隐藏
-        //   2. animateContentViewIn：目标视图滑入淡入
-        //   3. 下面同步顶栏/底栏（与过渡无关，不放进动画方法里）
+        //    1. 找出当前可见的「旧页」——整页转场需要它一起动，不能直接隐藏
+        //    2. 其余非目标视图一律复位隐藏（幂等，不依赖 prev）
+        //    3. 两页交给 animateContentSwitch 同向平移
         //
         // ⚠ 不靠 prev 推断「该隐藏谁」。早前版本按 prev 分支隐藏，
         // 一旦 prev 与实际可见性不同步（从 GALLERY 直接回 FILES、或
         // 某次切换没走本方法），就会漏隐藏一层 —— 表现为「文件列表嵌在
-        // 设置页下方且点不动」。现在「非目标一律隐藏」，幂等且不依赖历史。
+        // 设置页下方且点不动」。现在以「实际可见性」为准，不依赖历史。
         final View inView = fileVisible ? fileContentView
                 : (settingsVisible ? settingsEmbedView : galleryEmbedView);
         final View[] allViews = {fileContentView, settingsEmbedView, galleryEmbedView};
+        View outView = null;
         for (View v : allViews) {
             if (v == null || v == inView) continue;
+            if (v.getVisibility() == View.VISIBLE) { outView = v; break; }
+        }
+        for (View v : allViews) {
+            if (v == null || v == inView || v == outView) continue;
             resetViewToHidden(v);
         }
-        if (inView != null) {
-            // 设置/相册页从右侧滑入，文件列表从左侧滑入 —— 给用户方向感
-            animateContentViewIn(inView, settingsVisible || galleryVisible,
-                    prev != target);
-        }
+        // 设置/相册页：前进方向（从右滑入）；回文件列表：返回方向（从左滑入）
+        animateContentSwitch(inView, outView, settingsVisible || galleryVisible,
+                prev != target);
 
         // 底部两栏与 FAB 只在文件模式显示
         if (bottomNav != null) {
