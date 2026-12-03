@@ -3269,7 +3269,16 @@ public class FileManagerModule extends HyVqModule {
         // 强制置顶".."返回上级条目（不算在列出文件/统计中，根目录不显示；MT 管理器样式）
         // SAF uri 路径：父 uri 由 SafStrategy 计算（parentUri）；授权根（parentUri=null）
         // 显示".."返回进入前的路径（navPrev），对齐 MT 挂载目录可返回行为
-        if (p.lastResult != null && !"/".equals(p.path)) {
+        //
+        // 只处理真实路径与 content://：zip:// / trash:// / cat:// 这类虚拟路径
+        // 的父条目由各自的数据源自己提供。若在这里再算一次，
+        // new File("zip:///a/b.zip/").getParent() 会得到 "zip:/a"（zip: 开头不是
+        // 绝对路径，被当成相对路径），结果是列表里出现两个 ".."，
+        // 点第二个会跳到 zip:/… 这种非法路径并显示空列表。
+        final boolean isContentPath = p.path.startsWith("content://");
+        final boolean isRealPath = p.path.startsWith("/");
+        if (p.lastResult != null && (isContentPath || isRealPath)
+                && !"/".equals(p.path)) {
             String parentPath;
             if (p.path.startsWith("content://")) {
                 parentPath = p.lastResult.parentUri;
