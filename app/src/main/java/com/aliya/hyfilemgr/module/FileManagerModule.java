@@ -8398,7 +8398,112 @@ public class FileManagerModule extends HyVqModule {
                 SHOW_SAF_MOUNTS, v -> {
                     openSafAuthorize();
                 });
+
+        // ⑥ 提权通道
+        //
+        // 三种通道的权限来源不同（Root 的 UID 0 / 外部 Shizuku 的 shell 或 root /
+        // 本机 adbd 的 UID 2000），上层只要「以更高权限执行一条命令」。
+        // 这里只展示当前选中了哪条，并提供重新探测（用户可能刚在 KernelSU 里给了授权）。
+        box.addView(sectionHeaderInCard("提权通道"));
+        final String privState = com.aliya.hyfilemgr.priv.RootPrivilege.state();
+        if ("unknown".equals(privState)) {
+            // 首次打开时后台探测还没结果：不能在这里同步跑 su（首次授权会弹窗，
+            // 主线程会被卡住直到用户点确认）
+            addInfoRow(box, "当前通道", "检测中…", false, null);
+            com.aliya.hyfilemgr.priv.RootPrivilege.probeAsync(() ->
+                    handler.post(() -> {
+                        if (!detached) rebuildSettingsContent(this::buildPermissionManager);
+                    }));
+        } else if ("granted".equals(privState)) {
+            String mgr = com.aliya.hyfilemgr.priv.RootPrivilege.manager();
+            addInfoRow(box, "当前通道",
+                    mgr.isEmpty() ? "Root · 已授权" : "Root · " + mgr + " · 已授权", true, null);
+            addRootSelfTestRow(box);
+        } else if ("none".equals(privState)) {
+            addInfoRow(box, "当前通道", "无 · 设备上未找到 su", false, null);
+        } else {
+            // 用户拒绝过：按 MT 的做法本次启动不再弹，只在这里提示去哪里授权
+            addInfoRow(box, "当前通道", "未授权 · 需在 root 管理器中允许", false, null);
+            addInfoRow(box, "打开 root 管理器", "在 SukiSU / KernelSU 中给本应用授权",
+                    true, v -> openRootManager());
+        }
+        addInfoRow(box, "重新检测", "刚在 root 管理器里授过权可点这里", true, v -> {
+            UiKit.toast(ctx, "正在检测…");
+            com.aliya.hyfilemgr.priv.RootPrivilege.reprobe(() -> handler.post(() -> {
+                if (detached) return;
+                com.aliya.hyfilemgr.priv.Privilege p =
+                        com.aliya.hyfilemgr.priv.PrivilegeManager.active();
+                UiKit.toast(ctx, p == null ? "未检测到可用通道" : "当前通道：" + p.label());
+                rebuildSettingsContent(this::buildPermissionManager);
+            }));
+        });
         return box;
+    }
+
+    /** 执行自检结果缓存：null = 还没测过 */
+    private static volatile String rootSelfTest;
+
+    /**
+     * 「执行自检」行：后台跑一次 {@code id}，显示耗时。
+     *
+     * <p>设置页打开时顺手验证常驻 shell 真的能执行命令 —— 只看授权状态
+     * 无法区分「授权了但执行失败」（例如 SELinux 或管理器配置问题）。</p>
+     */
+    private void addRootSelfTestRow(LinearLayout box) {
+        final String known = rootSelfTest;
+        if (known != null) {
+            addInfoRow(box, "执行自检", known, true, null);
+            return;
+        }
+        addInfoRow(box, "执行自检", "检测中…", false, null);
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            String text;
+            try {
+                com.aliya.hyfilemgr.priv.Privilege p =
+                        com.aliya.hyfilemgr.priv.PrivilegeManager.active();
+                com.aliya.hyfilemgr.priv.Privilege.Result r =
+                        p == null ? null : p.exec("id", 8000);
+                long ms = System.currentTimeMillis() - t0;
+                if (r != null && r.ok() && r.out.contains("uid=0")) {
+                    text = "uid=0 · " + ms + "ms";
+                } else if (r != null) {
+                    text = "失败" + (r.err.isEmpty() ? "" : "：" + r.err.trim());
+                } else {
+                    text = "无可用通道";
+                }
+            } catch (Throwable t) {
+                text = "异常：" + t.getClass().getSimpleName();
+            }
+            rootSelfTest = text;
+            handler.post(() -> {
+                if (!detached) rebuildSettingsContent(this::buildPermissionManager);
+            });
+        }, "HyPrivSelfTest").start();
+    }
+
+    /** 打开设备上的 root 管理器（SukiSU / KernelSU / Magisk 等） */
+    private void openRootManager() {
+        String[] pkgs = {
+                "com.sukisu.nova",          // SukiSU Ultra
+                "me.weishu.kernelsu",       // KernelSU
+                "com.rifsxd.ksunext",       // KernelSU Next
+                "com.topjohnwu.magisk",     // Magisk
+                "me.bmax.apatch",           // APatch
+        };
+        for (String pk : pkgs) {
+            try {
+                Intent i = ctx.getPackageManager().getLaunchIntentForPackage(pk);
+                if (i != null) {
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(i);
+                    return;
+                }
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("openRootManager", t);
+            }
+        }
+        UiKit.toast(ctx, "未找到 root 管理器");
     }
 
     /** 内容区容器引用（文件视图 / 终端面板共存于此，靠 visibility 切换） */

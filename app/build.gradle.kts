@@ -108,6 +108,13 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     // 图片查看器分页滑动（跟手拖动 + 相邻图可见，与主流相册一致）
     implementation("androidx.viewpager2:viewpager2:1.1.0")
+    // 图片查看器深缩放：分块加载，超大图可放大到 1:1 而不 OOM。
+    // 采用 androidx 变体（对应 AOSP 收入的 3.10.0 版本）。
+    implementation("com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0")
+    // GIF 动画（含 NDK 解码，低版本系统也能播）
+    implementation("pl.droidsonroids.gif:android-gif-drawable:1.2.29")
+    // EXIF 读取（结合方向、信息层）
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     // 文件列表下拉刷新
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 

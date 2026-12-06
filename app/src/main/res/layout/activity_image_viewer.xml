@@ -51,6 +51,15 @@
             android:layout_height="wrap_content"
             android:text=""
             android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/btn_iv_info"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:src="@drawable/ic_info"
+            android:contentDescription="图片信息"
+            android:padding="8dp" />
     </LinearLayout>
 
     <!-- 底部功能栏：计数行 + 分享 / 删除 / 设为背景。
@@ -152,4 +161,27 @@
         </LinearLayout>
         </LinearLayout>
     </LinearLayout>
+
+    <!-- 信息层：上滑或点顶栏 i 图标呼出，展示 EXIF/尺寸/来源。
+         与底部功能栏互斥 —— 打开时先收起操作栏，避免文字被按钮盖住。 -->
+    <ScrollView
+        android:id="@+id/iv_info_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#E6000000"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tv_iv_info_body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textColor="#E6FFFFFF"
+            android:textSize="12sp"
+            android:lineSpacingExtra="4dp"
+            android:fontFamily="monospace" />
+    </ScrollView>
 </FrameLayout>

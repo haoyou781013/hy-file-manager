@@ -28,6 +28,11 @@ public class HYApp extends Application {
             }
         }, "HyAnrCapture").start();
 
+        // 提权通道：按 MT 的做法在启动时自动申请一次。
+        // 已授权则静默确认；用户拒绝过则本次启动不再弹（设置页可手动重试）。
+        // 放后台是因为 su 首次授权会弹窗等确认，主线程同步调会直接 ANR。
+        com.aliya.hyfilemgr.priv.RootPrivilege.init(this);
+
         // ── 调试：验证崩溃框架（仅 debug 包生效）──
         // adb shell am broadcast -a com.aliya.hyfilemgr.DEBUG_CRASH
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {

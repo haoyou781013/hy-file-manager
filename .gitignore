@@ -31,3 +31,6 @@ app/build/
 build/
 .gradle/
 local.properties
+
+# code-review-graph 本地图库
+.code-review-graph/

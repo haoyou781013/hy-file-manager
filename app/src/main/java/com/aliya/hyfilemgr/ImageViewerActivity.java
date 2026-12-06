@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Matrix;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.GestureDetector;
@@ -22,31 +21,33 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 
 import com.aliya.hyfilemgr.ui.UiKit;
+import com.aliya.hyfilemgr.viewer.ExifInfo;
 import com.aliya.hyfilemgr.viewer.MemoryBudget;
 import com.aliya.hyfilemgr.viewer.ViewerSettings;
+import com.aliya.hyfilemgr.viewer.ViewerSource;
+import com.davemorrissey.labs.subscaleview.ImageSource;
+import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView;
 
 import java.io.File;
 import java.io.InputStream;
+import java.util.Locale;
 
 /**
- * 内置图片查看器（原生 BitmapFactory + Matrix + ViewPager2，无第三方图片库）。
+ * 内置图片查看器。
  *
- * <p>配合文件管理的「打开方式」弹窗使用：图片类文件优先由本页打开。</p>
+ * <p><b>结构（参考 Fossify Gallery 的 PhotoFragment）</b>：每页三层，按需叠加 ——</p>
+ * <ol>
+ *   <li><b>快速层</b>：采样后的位图，翻到就显示，负责「立刻有画面」</li>
+ *   <li><b>深缩放层</b>：{@link SubsamplingScaleImageView}，页面可见 100ms 后才挂上，
+ *       分块解码，超大图能放大到 1:1 而不 OOM</li>
+ *   <li><b>动图层</b>：GIF 走 {@code GifDrawable}，不参与缩放</li>
+ * </ol>
  *
- * <p><b>2026-11-12 重构：滑动改用 ViewPager2</b>。此前是单个 ImageView +
- * GestureDetector.onFling 切图，观感是「甩一下→换一张」，拖动过程中看不到
- * 下一张，与主流相册差距明显。现在：</p>
- * <ul>
- *   <li>跟手左右拖动、相邻图半露可见、松手吸附/翻页（{@link ViewPager2}）</li>
- *   <li>每页内部仍是独立 ImageView，自带双指缩放/拖动/双击还原</li>
- *   <li>图片放大后水平拖动优先拖图（不翻页）——通过
- *       {@code requestDisallowInterceptTouchEvent} 实现</li>
- *   <li>只缓存当前位置 ±1 页，翻页时不再重复解码相邻图</li>
- * </ul>
+ * <p><b>为什么分两层</b>：只有深缩放层时，翻页要等分块解码的首帧，观感是「卡一下才出图」；
+ * 只有位图层时，48MP 原图受像素上限限制，放大就糊。两层叠加同时拿到「快」和「清」。</p>
  *
- * <p>底部功能栏三个操作均<strong>回传主界面</strong>处理：删除走模块
- * confirmDelete（回收站+刷新），设为背景走 setBackgroundFromUri。
- * 回传协议见 {@code RESULT_ACTION_*}。</p>
+ * <p><b>手势归属</b>：水平拖动交给 ViewPager2 翻页；垂直拖动由本页接管 ——
+ * 下滑关闭、上滑呼出信息层。放大后两者都不接管，拖动是看图片边缘。</p>
  */
 public class ImageViewerActivity extends Activity {
     public static final String EXTRA_PATH = "image_path";
@@ -66,24 +67,25 @@ public class ImageViewerActivity extends Activity {
     private static final long FADE_MS = 160;
     /** 背景色过渡时长（栏显隐时整页背景渐变） */
     private static final long BG_ANIM_MS = 220;
+    /** 深缩放层延迟挂载：先让快速层出图 */
+    private static final long DEEP_DELAY_MS = 100;
+
+    private static final String TAG_IV = "HYViewer";
 
     private ViewPager2 pager;
     /** 翻页回调：onDestroy 要注销，否则 pager 与 Activity 互相持住 */
     private ViewPager2.OnPageChangeCallback pageCallback;
     private GalleryAdapter adapter;
-    private View topBar, bottomBar;
+    private View topBar, bottomBar, infoPanel;
+    private TextView infoBody;
     private boolean barsVisible = true;
+    private boolean infoVisible = false;
 
     /** 同目录图片列表与当前位置（EXTRA_LIST 未传时只含当前一张，不显示计数） */
-    private String[] gallery;
+    private ViewerSource[] gallery;
     private int galleryIndex;
-    /** 当前展示的路径（删除/设背景都以它为准） */
-    private String currentPath;
-    private boolean currentIsUri;
-    private String currentUriStr;
-
-    /** 高清模式（默认值从设置读） */
-    private static final String TAG_IV = "HYViewer";
+    /** 当前展示的图（删除/设背景都以它为准） */
+    private ViewerSource current;
 
     /** 查看器设置快照（画质档位 / 预加载 / 内存上限 / 日志等级） */
     private ViewerSettings.Snapshot settings = ViewerSettings.defaults();
@@ -107,16 +109,14 @@ public class ImageViewerActivity extends Activity {
         pager = findViewById(com.aliya.hyfilemgr.R.id.iv_pager);
         topBar = findViewById(com.aliya.hyfilemgr.R.id.iv_top);
         bottomBar = findViewById(com.aliya.hyfilemgr.R.id.iv_bottom);
+        infoPanel = findViewById(com.aliya.hyfilemgr.R.id.iv_info_panel);
+        infoBody = findViewById(com.aliya.hyfilemgr.R.id.tv_iv_info_body);
 
         String path = getIntent().getStringExtra(EXTRA_PATH);
         String uriStr = getIntent().getStringExtra(EXTRA_URI);
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         boolean isUri = uriStr != null && !uriStr.isEmpty();
-        currentPath = path;
-        currentIsUri = isUri;
-        currentUriStr = uriStr;
 
-        // 读查看器设置（画质档位、预加载策略、内存上限、日志等级）
         settings = ViewerSettings.load(this);
         android.util.Log.i(TAG_IV, "设置加载: 查看=" + settings.viewQuality.label
                 + " 预加载=" + settings.preloadQuality.label
@@ -127,45 +127,46 @@ public class ImageViewerActivity extends Activity {
         String[] list = getIntent().getStringArrayExtra(EXTRA_LIST);
         int idx = getIntent().getIntExtra(EXTRA_INDEX, 0);
         if (!isUri && path != null && list != null && list.length > 1) {
-            gallery = list;
+            gallery = new ViewerSource[list.length];
+            for (int i = 0; i < list.length; i++) gallery[i] = ViewerSource.of(list[i]);
             galleryIndex = Math.max(0, Math.min(idx, list.length - 1));
         } else {
             String single = isUri ? uriStr : path;
             if (single == null || single.isEmpty()) {
                 // 没有任何可显示的路径（外部 "image_uri" 协议入口可能漏传）。
-                // 若放行，gallery 会是 {null}，后续 bind/ensureLoaded 都有 null 守卫，
-                // 不会崩，但用户看到的是一个永久空白页、连失败原因都没有。
+                // 若放行，后续 bind 都有 null 守卫，不会崩，但用户看到的是
+                // 一个永久空白页、连失败原因都没有。
                 android.widget.Toast.makeText(this, "没有可显示的图片路径",
                         android.widget.Toast.LENGTH_SHORT).show();
                 finish();
                 return;
             }
-            gallery = new String[]{ single };
+            gallery = new ViewerSource[]{ ViewerSource.of(single) };
             galleryIndex = 0;
         }
+        current = gallery[galleryIndex];
 
-        String name = isUri ? "图片" : new File(path == null ? "" : path).getName();
+        String name = current.displayName;
         updateTitleAndCounter(title == null || title.isEmpty() ? name : title);
 
         findViewById(com.aliya.hyfilemgr.R.id.btn_iv_back).setOnClickListener(v -> finish());
+        findViewById(com.aliya.hyfilemgr.R.id.btn_iv_info).setOnClickListener(v -> toggleInfo());
 
         // ── 底部功能栏 ──
-        // zip 虚拟路径（zip://…）既不能删除也不能设为背景（无真实文件、
-        // 删除会破坏包结构），但可以分享（解出后分享临时文件）
-        final boolean inZip = currentPath != null && currentPath.startsWith(ZIP_PREFIX);
+        // zip 虚拟路径与 SAF uri 既不能删除也不能设为背景（无真实文件 /
+        // 删除会破坏包结构），但可以分享（zip 条目解出后分享临时文件）
         View del = findViewById(com.aliya.hyfilemgr.R.id.btn_iv_delete);
         View wp = findViewById(com.aliya.hyfilemgr.R.id.btn_iv_wallpaper);
-        del.setVisibility(!isUri && !inZip ? View.VISIBLE : View.GONE);
-        wp.setVisibility(!isUri && !inZip ? View.VISIBLE : View.GONE);
-        // 用 currentPath 间接引用：翻页后按钮作用对象要跟着变
-        del.setOnClickListener(v -> confirmDelete(currentPath));
-        wp.setOnClickListener(v -> askWallpaperTarget(currentPath));
+        del.setOnClickListener(v -> { if (current != null) confirmDelete(current.raw); });
+        wp.setOnClickListener(v -> { if (current != null) askWallpaperTarget(current.raw); });
         findViewById(com.aliya.hyfilemgr.R.id.btn_iv_share).setOnClickListener(
-                v -> shareImage(currentPath, currentUriStr, currentIsUri));
+                v -> shareImage(current));
 
+        // 设置背景是整页黑的（沉浸），顶栏文字用白色
         setupPager();
         setupStatusBarAndInsets();
         setBarsVisible(true);
+        refreshBottomButtons();
     }
 
     // ══════ ViewPager2 ══════
@@ -175,25 +176,19 @@ public class ImageViewerActivity extends Activity {
         pager.setAdapter(adapter);
         // 单页时禁止滑动，避免误以为能拖
         pager.setUserInputEnabled(gallery != null && gallery.length > 1);
-        // 不预加载相邻页：压缩包内每页都要从 zip 解出，预加载会一次性
-        // 解出 2~3 张（用户要求「点击一张才解一张」）。
-        // 代价是翻页时需要现解，配合下面的「加载中」提示可接受。
+        // 只保留相邻一页存活；具体解码由 scheduleLoad 控制
         pager.setOffscreenPageLimit(1);
         pager.setCurrentItem(galleryIndex, false);
 
         pageCallback = new ViewPager2.OnPageChangeCallback() {
             @Override public void onPageSelected(int position) {
                 galleryIndex = position;
-                String p = gallery[position];
-                currentPath = p;
-                currentIsUri = false;
-                currentUriStr = null;
-                updateTitleAndCounter(displayNameOf(p));
-                // 翻页后重置新页缩放，避免继承上一页的放大状态
-                // 三级预加载：当前页原图，左右邻页高清，其余回收
+                current = gallery[position];
+                updateTitleAndCounter(current.displayName);
                 scheduleLoad(position);
-                // 按钮可用性跟随当前路径：zip 虚拟路径不能删/设背景
                 refreshBottomButtons();
+                // 翻页时信息层跟着换内容（若正开着）
+                if (infoVisible) refreshInfo();
             }
         };
         pager.registerOnPageChangeCallback(pageCallback);
@@ -204,7 +199,7 @@ public class ImageViewerActivity extends Activity {
      *
      * <p>内存与体验的折中：</p>
      * <ul>
-     *   <li><b>当前页</b>按「查看画质」解码（默认原图），保证放大不糊</li>
+     *   <li><b>当前页</b>按「查看画质」解码，并挂上深缩放层</li>
      *   <li><b>左右邻页</b>按「预加载画质」解码（默认高清），翻页秒切</li>
      *   <li><b>超出半径的页</b>不持有位图，交给 ViewPager2 的正常回收</li>
      * </ul>
@@ -213,15 +208,10 @@ public class ImageViewerActivity extends Activity {
      * 邻页用户还没看到，加载原图是纯浪费。</p>
      */
     private void scheduleLoad(int position) {
-        // ① 当前页：查看画质
         View cur = findPage(position);
         if (cur instanceof ImagePage) {
-            ImagePage ip = (ImagePage) cur;
-            ip.ensureLoaded(settings.viewQuality, sessionViewQuality);
-            ip.resetZoom();
+            ((ImagePage) cur).ensureLoaded(settings.viewQuality, sessionViewQuality);
         }
-
-        // ② 邻页：预加载画质（受设置开关控制）
         if (settings.preloadEnabled) {
             preloadNeighbor(position - 1);
             preloadNeighbor(position + 1);
@@ -237,37 +227,25 @@ public class ImageViewerActivity extends Activity {
         }
     }
 
-    /** 底栏按钮可用性：zip 虚拟路径不能删除/设背景（无真实文件），但可分享 */
+    /** 底栏按钮可用性：只有真实文件能删除/设背景 */
     private void refreshBottomButtons() {
-        boolean inZip = currentPath != null && currentPath.startsWith(ZIP_PREFIX);
-        findViewById(com.aliya.hyfilemgr.R.id.btn_iv_delete)
-                .setVisibility(!currentIsUri && !inZip ? View.VISIBLE : View.GONE);
-        findViewById(com.aliya.hyfilemgr.R.id.btn_iv_wallpaper)
-                .setVisibility(!currentIsUri && !inZip ? View.VISIBLE : View.GONE);
+        boolean editable = current != null && current.isEditable();
+        int vis = editable ? View.VISIBLE : View.GONE;
+        findViewById(com.aliya.hyfilemgr.R.id.btn_iv_delete).setVisibility(vis);
+        findViewById(com.aliya.hyfilemgr.R.id.btn_iv_wallpaper).setVisibility(vis);
     }
 
-    /** 显示名称：zip://… 取包内条目名 */
-    private String displayNameOf(String path) {
-        if (path == null) return "图片";
-        if (path.startsWith(ZIP_PREFIX)) {
-            String rest = path.substring(ZIP_PREFIX.length());
-            int cut = rest.lastIndexOf('/');
-            // 去掉最后一段包内条目后的剩余，取条目名本身
-            String inner = rest;
-            String lower = rest.toLowerCase(java.util.Locale.ROOT);
-            for (int i = rest.length() - 1; i >= 0; i--) {
-                if (rest.charAt(i) != '/') continue;
-                String before = lower.substring(0, i);
-                if (before.endsWith(".zip") || before.endsWith(".jar")
-                        || before.endsWith(".apk") || before.endsWith(".epub")) {
-                    inner = rest.substring(i + 1);
-                    break;
-                }
-            }
-            int slash = inner.lastIndexOf('/');
-            return slash >= 0 ? inner.substring(slash + 1) : inner;
+    private void updateTitleAndCounter(String title) {
+        TextView tvTitle = findViewById(com.aliya.hyfilemgr.R.id.tv_iv_title);
+        tvTitle.setText(title);
+        TextView counter = findViewById(com.aliya.hyfilemgr.R.id.tv_iv_counter);
+        if (gallery != null && gallery.length > 1) {
+            counter.setVisibility(View.VISIBLE);
+            counter.setText(String.format(Locale.US, "%02d/%02d",
+                    galleryIndex + 1, gallery.length));
+        } else {
+            counter.setVisibility(View.GONE);
         }
-        return new File(path).getName();
     }
 
     /** 取当前 ViewPager2 内部 RecyclerView 中承载指定 position 的页 View */
@@ -284,19 +262,7 @@ public class ImageViewerActivity extends Activity {
         return null;
     }
 
-    private void updateTitleAndCounter(String title) {
-        TextView tvTitle = findViewById(com.aliya.hyfilemgr.R.id.tv_iv_title);
-        tvTitle.setText(title);
-        TextView counter = findViewById(com.aliya.hyfilemgr.R.id.tv_iv_counter);
-        if (gallery != null && gallery.length > 1) {
-            counter.setVisibility(View.VISIBLE);
-            counter.setText(String.format(java.util.Locale.US, "%02d/%02d", galleryIndex + 1, gallery.length));
-        } else {
-            counter.setVisibility(View.GONE);
-        }
-    }
-
-    /** ViewPager2 适配器：每页一个 ImagePage（自带缩放/拖动/双击/长按） */
+    /** ViewPager2 适配器 */
     private class GalleryAdapter extends RecyclerView.Adapter<GalleryAdapter.VH> {
 
         @NonNull @Override
@@ -308,16 +274,18 @@ public class ImageViewerActivity extends Activity {
         }
 
         @Override public void onBindViewHolder(@NonNull VH holder, int position) {
-            // 只记录路径，**不在此解码**。
-            //
-            // ViewPager2 会预创建相邻页（offscreenPageLimit 最小为 1），
-            // 在这里调用 bind 就会连带把相邻页也解出来 —— 压缩包场景下
-            // 等于「看一张，解三张」（用户要求：点击一张才解一张）。
-            // 真正的解码由 onPageSelected（当前页）和首屏初始化触发。
-            ((ImagePage) holder.itemView).setPendingPath(gallery[position]);
+            // 只记录来源，**不在此解码**：ViewPager2 会预创建相邻页，
+            // 在这里解码等于「看一张，解三张」。真正的解码由
+            // onPageSelected（当前页）和首屏初始化触发。
+            ImagePage page = (ImagePage) holder.itemView;
+            page.setPending(gallery[position]);
             if (position == galleryIndex) {
-                ((ImagePage) holder.itemView).ensureLoaded(
-                        settings.viewQuality, sessionViewQuality);
+                page.ensureLoaded(settings.viewQuality, sessionViewQuality);
+            } else if (settings.preloadEnabled
+                    && Math.abs(position - galleryIndex) == 1) {
+                // 相邻页在绑定时就开解：等 onPageSelected 再解的话，
+                // 滑动过程中这张页是空白的，停下来才突然出现（闪烁）。
+                page.preload(settings.preloadQuality);
             }
         }
 
@@ -330,307 +298,448 @@ public class ImageViewerActivity extends Activity {
         }
     }
 
+    // ══════ 单页 ══════
+
     /**
-     * 单张图片页：双击缩放/双指缩放/拖动/单击切栏/长按切高清。
+     * 单张图片页。
      *
-     * <p><b>与 ViewPager2 的手势冲突处理</b>（关键）：
+     * <p>三层结构见类注释。手势分工：</p>
      * <ul>
-     *   <li>未放大：单指水平拖动交给 ViewPager2 翻页（不拦截）</li>
-     *   <li>已放大：单指拖动是看边缘 → {@code requestDisallowInterceptTouchEvent(true)}
-     *       阻止 ViewPager2 抢走事件</li>
+     *   <li>水平拖动 → 不拦截，交给 ViewPager2 翻页</li>
+     *   <li>垂直拖动（未放大）→ 本页接管：下滑关闭、上滑信息层</li>
+     *   <li>放大后 → 深缩放层自己处理平移，本页不接管</li>
      * </ul>
-     * 否则放大后想拖看右侧，页面直接翻走了。</p>
      */
     private class ImagePage extends FrameLayout {
-        final ImageView iv;
-        final Matrix matrix = new Matrix();
-        android.view.ScaleGestureDetector scaleDetector;
-        GestureDetector gestureDetector;
-        private String boundPath;
-        /** 本次解码用的画质 */
+        private final ImageView fast;
+        private SubsamplingScaleImageView deep;
+        private pl.droidsonroids.gif.GifImageView gifView;
+        private final GestureDetector taps;
+
+        private ViewerSource pending;
+        private ViewerSource bindSource;
         private ViewerSettings.Quality boundQuality;
         private boolean decoding;
-        /**
-         * 本次实际解码出的档位（可能被内存预算或像素硬闸降级）。
-         *
-         * <p><b>不能拿它做重解判定</b>：{@link #boundQuality} 记的是「请求的档位」，
-         * 若把实际档位写进去，ensureLoaded 会在每次翻回时都判定「画质不一致」
-         * 而反复重解（受内存限制时永远是 LOW，永远不匹配）。
-         * 这个字段只用于诊断与后续 UI 提示。</p>
-         */
-        private ViewerSettings.Quality boundActualQuality;
         /** 解码序号：连续翻页时只认最后一次，防旧图晚到覆盖新图 */
         private int seq;
 
+        /** 垂直拖动状态 */
+        private float downX, downY;
+        private boolean verticalDrag;
+        private final int slop;
+
         ImagePage() {
             super(ImageViewerActivity.this);
-            iv = new ImageView(ImageViewerActivity.this);
-            iv.setScaleType(ImageView.ScaleType.MATRIX);
-            iv.setBackgroundColor(0x00000000);
-            addView(iv, new FrameLayout.LayoutParams(
+            slop = dp(8);
+
+            fast = new ImageView(ImageViewerActivity.this);
+            fast.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            fast.setBackgroundColor(0x00000000);
+            addView(fast, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            scaleDetector = new android.view.ScaleGestureDetector(ImageViewerActivity.this,
-                    new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                        @Override public boolean onScale(android.view.ScaleGestureDetector d) {
-                            float f = d.getScaleFactor();
-                            matrix.postScale(f, f, d.getFocusX(), d.getFocusY());
-                            iv.setImageMatrix(matrix);
-                            return true;
-                        }
-                    });
-
-            gestureDetector = new GestureDetector(ImageViewerActivity.this,
+            taps = new GestureDetector(ImageViewerActivity.this,
                     new GestureDetector.SimpleOnGestureListener() {
-                        @Override public boolean onDoubleTap(MotionEvent e) {
-                            resetZoom();
-                            return true;
-                        }
-
-                        @Override public boolean onScroll(MotionEvent e1, MotionEvent e2,
-                                                         float dx, float dy) {
-                            if (e2.getPointerCount() > 1) return false;   // 双指交给缩放
-                            if (!isZoomedIn()) {
-                                // 未放大：不消费，让 ViewPager2 翻页
-                                return false;
-                            }
-                            matrix.postTranslate(-dx, -dy);
-                            iv.setImageMatrix(matrix);
-                            return true;
-                        }
-
                         @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                            toggleBars();
+                            handleSingleTap(e.getX());
                             return true;
                         }
 
                         @Override public void onLongPress(MotionEvent e) {
-                            // 长按 = 切换高清模式（用当前页的路径）
                             toggleHd();
                         }
                     });
+            // 事件只喂给手势识别，不消费（消费权在 SSIV / 本页 onTouchEvent）
+            // 注：快速层不可点击，触摸实际落到本页 onTouchEvent —— 那里也会喂 taps
+            fast.setClickable(false);
+        }
 
-            setOnTouchListener((v, ev) -> {
-                // 放大状态下，从 ACTION_DOWN 起就禁止 ViewPager2 抢事件；
-                // 松开后再恢复，否则翻不动页
-                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    v.getParent().requestDisallowInterceptTouchEvent(isZoomedIn());
+        /** 单击：两侧 1/7 翻页，中间切换栏 */
+        private void handleSingleTap(float x) {
+            int w = getWidth();
+            if (gallery.length > 1 && w > 0) {
+                if (x < w / 7f) {
+                    if (galleryIndex > 0) pager.setCurrentItem(galleryIndex - 1, true);
+                    return;
                 }
-                scaleDetector.onTouchEvent(ev);
-                gestureDetector.onTouchEvent(ev);
-                return true;
-            });
+                if (x > w * 6f / 7f) {
+                    if (galleryIndex < gallery.length - 1) {
+                        pager.setCurrentItem(galleryIndex + 1, true);
+                    }
+                    return;
+                }
+            }
+            if (infoVisible) {
+                toggleInfo();
+            } else {
+                toggleBars();
+            }
         }
 
-        /** 目标路径（可能还没解码）；null 表示尚未绑定 */
-        private String pendingPath;
-
-        /** 只记录目标路径，不解码（供 onBindViewHolder 用） */
-        void setPendingPath(String path) {
-            pendingPath = path;
+        void setPending(ViewerSource src) {
+            pending = src;
         }
 
-        /** 释放本页持有的位图并作废在途解码。Activity 销毁时逐页调用 */
-        void releaseBitmap() {
-            seq++;                 // 在途结果回来时序号对不上，会被回收
-            iv.animate().cancel();
-            android.graphics.drawable.Drawable d = iv.getDrawable();
-            iv.setImageDrawable(null);
+        void ensureLoaded(ViewerSettings.Quality quality, ViewerSettings.Quality override) {
+            ViewerSettings.Quality want = override != null ? override : quality;
+            if (pending == null) return;
+            boolean pathChanged = !pending.raw.equals(bindSource == null ? null : bindSource.raw);
+            boolean qualityChanged = boundQuality != want;
+            if (pathChanged || qualityChanged) {
+                bind(pending, want, true);
+            }
+        }
+
+        /** 预加载邻页：按低一档画质先出图，翻过去时 ensureLoaded 会重新按查看画质解码 */
+        void preload(ViewerSettings.Quality quality) {
+            if (pending == null) return;
+            if (bindSource != null && pending.raw.equals(bindSource.raw) && boundQuality == quality) {
+                return;
+            }
+            // 邻页只解快速层：每个邻页都挂深缩放层会同时开三倍的分块解码
+            bind(pending, quality, false);
+        }
+
+        private void bind(ViewerSource src, ViewerSettings.Quality quality, boolean attachDeep) {
+            if (src == null) return;
+            // 同一张图只换画质时不要清屏：旧位图留着顶上，新图解码完再替换，
+            // 否则翻页/切换画质会先空一帧再淡入（用户看到的就是闪烁）。
+            final boolean sameSource = bindSource != null
+                    && src.raw.equals(bindSource.raw)
+                    && fast.getDrawable() != null;
+            final int mySeq = ++seq;
+            bindSource = src;
+            boundQuality = quality;
+            decoding = true;
+
+            if (!sameSource) {
+                removeDeep();
+                removeGif();
+                clearFast();
+                fast.setAlpha(0f);
+            }
+
+            if (src.isGif()) {
+                if (sameSource && gifView != null) {
+                    // 已在该 GIF 上：重载会从头播，不重播
+                    decoding = false;
+                    return;
+                }
+                loadGif(mySeq, src);
+                return;
+            }
+            loadFast(mySeq, src, quality);
+            if (attachDeep) {
+                // 深缩放层延迟叠加：先把画面给出来
+                postDelayed(() -> {
+                    if (mySeq != seq || !isAttachedToWindow()) return;
+                    addDeep(src);
+                }, DEEP_DELAY_MS);
+            }
+        }
+
+        // ── 快速层 ──
+
+        private void loadFast(final int mySeq, final ViewerSource src,
+                              final ViewerSettings.Quality quality) {
+            new Thread(() -> {
+                Bitmap bmp = null;
+                ViewerSettings.Quality[] actualQ = { quality };
+                try {
+                    bmp = decodeFast(src, quality, actualQ);
+                } catch (Throwable t) {
+                    log(ViewerSettings.LogLevel.ERROR, "解码失败 " + src.raw + ": " + t);
+                }
+                final Bitmap fb = bmp;
+                post(() -> {
+                    if (isDestroyed()) {
+                        if (fb != null && !fb.isRecycled()) fb.recycle();
+                        return;
+                    }
+                    if (mySeq != seq) {
+                        // 序号已变：这张图没人用，必须回收，否则翻页几分就撑爆堆
+                        if (fb != null && !fb.isRecycled()) fb.recycle();
+                        return;
+                    }
+                    decoding = false;
+                    if (fb == null) return;
+                    // 换图时旧位图才回收；直接丢掉会丢正在显示的帧
+                    android.graphics.drawable.Drawable old = fast.getDrawable();
+                    fast.setImageBitmap(fb);
+                    if (old instanceof android.graphics.drawable.BitmapDrawable) {
+                        Bitmap ob = ((android.graphics.drawable.BitmapDrawable) old).getBitmap();
+                        if (ob != null && ob != fb && !ob.isRecycled()) ob.recycle();
+                    }
+                    // 只在首次出图时淡入；换画质时直接替换，避免闪一下
+                    if (fast.getAlpha() < 1f) {
+                        fast.animate().alpha(1f).setDuration(FADE_MS).start();
+                    }
+                });
+            }, "HyImgDecode").start();
+        }
+
+        private void clearFast() {
+            fast.animate().cancel();
+            android.graphics.drawable.Drawable d = fast.getDrawable();
+            fast.setImageDrawable(null);
             if (d instanceof android.graphics.drawable.BitmapDrawable) {
                 Bitmap b = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
                 if (b != null && !b.isRecycled()) b.recycle();
             }
         }
 
-        /**
-         * 确保当前页已按指定画质加载。
-         *
-         * <p>画质变化时也要重新解码 —— 用户可能在设置里把「查看画质」
-         * 从高清改成原图，此时不重载就看不到效果。</p>
-         *
-         * @param quality 设置里的查看画质
-         * @param override 会话覆盖（长按临时切换），非 null 时优先
-         */
-        void ensureLoaded(ViewerSettings.Quality quality, ViewerSettings.Quality override) {
-            ViewerSettings.Quality want = override != null ? override : quality;
-            boolean pathChanged = pendingPath != null && !pendingPath.equals(boundPath);
-            boolean qualityChanged = boundQuality != want;
-            if (pathChanged || qualityChanged) {
-                bind(pendingPath, want);
-            }
-        }
+        // ── 深缩放层 ──
 
-        /**
-         * 预加载：按指定画质解码邻页，但不影响「查看画质」的记录。
-         *
-         * <p>邻页用户还没看到，用低一档画质省内存；等真正翻过去时
-         * {@link #ensureLoaded} 会发现画质不匹配，按查看画质重新解码。</p>
-         */
-        void preload(ViewerSettings.Quality quality) {
-            if (pendingPath == null) return;
-            if (pendingPath.equals(boundPath) && boundQuality == quality) return;
-            bind(pendingPath, quality);
-        }
+        private void addDeep(ViewerSource src) {
+            Uri uri = src.asUri(ImageViewerActivity.this);
+            if (uri == null) return;
+            if (deep != null) return;
 
-        void bind(String path, ViewerSettings.Quality quality) {
-            if (path == null) return;
-            // 路径相同但画质不同 → 仍需重解（用户改了画质设置）
-            if (path.equals(boundPath) && quality == boundQuality) return;
-            boundPath = path;
-            boundQuality = quality;
-            decoding = true;
-            final int mySeq = ++seq;
-            iv.setImageDrawable(null);
-            iv.setAlpha(0f);
-            resetZoomMatrix();
-
-            // GIF（API 28+）：AnimatedImageDrawable 直接播动图
-            //
-            // ⚠ decodeDrawable 必须放在工作线程：完整解码一张动图
-            // （可能几十帧、每帧上千万像素）耗时可达数百毫秒，
-            // 在 UI 线程会造成明显卡顿甚至 ANR。lint 报的 WrongThread 即此处。
-            //
-            // 结构：不阻塞 UI —— GIF 线程自己决定两条分支：
-            //   ① 解出动图 → post 到主线程显示
-            //   ② 解不出（不是动图/失败）→ post 到主线程，再启动静态解码
-            if (android.os.Build.VERSION.SDK_INT >= 28
-                    && path.toLowerCase(java.util.Locale.ROOT).endsWith(".gif")) {
-                final int reqW = getResources().getDisplayMetrics().widthPixels;
-                final int reqH = getResources().getDisplayMetrics().heightPixels;
-                new Thread(() -> {
-                    android.graphics.drawable.Drawable decoded = null;
-                    try {
-                        android.graphics.ImageDecoder.Source src =
-                                android.graphics.ImageDecoder.createSource(new File(path));
-                        decoded = android.graphics.ImageDecoder.decodeDrawable(src,
-                                (decoder, info, src2) -> {
-                                    android.util.Size sz = info.getSize();
-                                    if (sz.getWidth() > reqW * 2 || sz.getHeight() > reqH * 2) {
-                                        decoder.setTargetSampleSize(2);
-                                    }
-                                });
-                    } catch (Throwable ignored) {
-                    }
-                    if (decoded instanceof android.graphics.drawable.AnimatedImageDrawable) {
-                        final android.graphics.drawable.Drawable d = decoded;
-                        post(() -> {
-                            if (isDestroyed()) {
-                                ((android.graphics.drawable.AnimatedImageDrawable) d).stop();
-                                return;
-                            }
-                            if (mySeq != seq) return;
-                            decoding = false;
-                            iv.setImageDrawable(d);
-                            iv.animate().alpha(1f).setDuration(FADE_MS).start();
-                            resetZoomMatrix();
-                            ((android.graphics.drawable.AnimatedImageDrawable) d).start();
-                        });
-                    } else {
-                        // 不是动图 → 回到主线程走既有的静态解码路径
-                        post(() -> bindStatic(mySeq, path, quality));
-                    }
-                }, "HyGifDecode").start();
-                return;
-            }
-            bindStatic(mySeq, path, quality);
-        }
-
-        /**
-         * 静态解码（位图路径）。
-         *
-         * <p>从 {@code bind()} 抽出，因为 GIF 分支现在完全异步：
-         * 解不出动图时需要回到这条路径，内联写法无法复用。</p>
-         */
-        private void bindStatic(final int mySeq, final String path,
-                                final ViewerSettings.Quality quality) {
-            new Thread(() -> {
-                Bitmap bmp = null;
-                ViewerSettings.Quality[] actualQ = { quality };
-                try {
-                    bmp = decodeWithQuality(path, false, quality, actualQ);
-                } catch (Throwable t) {
-                    // 旧实现是 catch (Throwable ignored) {}，解码失败悄无声息，
-                    // 排查时完全看不到原因。现在按日志等级记录，默认 WARN
-                    // 只记错误、不打日志噪音。
-                    log(ViewerSettings.LogLevel.ERROR,
-                            "解码失败 " + path + ": " + t);
+            SubsamplingScaleImageView v = new SubsamplingScaleImageView(ImageViewerActivity.this);
+            v.setMaxScale(10f);
+            v.setDoubleTapZoomStyle(SubsamplingScaleImageView.ZOOM_FOCUS_FIXED);
+            v.setMinimumTileDpi(minTileDpi());
+            v.setMaxTileSize(4096);
+            v.setAlpha(0f);
+            v.setOnTouchListener((view, ev) -> { taps.onTouchEvent(ev); return false; });
+            v.setOnImageEventListener(new SubsamplingScaleImageView.DefaultOnImageEventListener() {
+                @Override public void onReady() {
+                    // 双击倍率按「图片宽高比 vs 屏幕宽高比」算，
+                    // 固定 2 倍会让长图双击后停在半屏
+                    float target = doubleTapScaleFor(v.getSWidth(), v.getSHeight());
+                    if (target > 0) v.setDoubleTapZoomScale(target);
+                    v.animate().alpha(1f).setDuration(FADE_MS).start();
+                    // 深缩放层接手后，快速层就没用了，回收省内存
+                    fast.animate().alpha(0f).setDuration(FADE_MS).start();
                 }
-                final Bitmap fb = bmp;
+
+                @Override public void onImageLoadError(Exception e) {
+                    // 深缩放失败不影响观看：快速层还在
+                    log(ViewerSettings.LogLevel.WARN, "深缩放加载失败 " + src.raw + ": " + e);
+                    if (deep == v) {
+                        removeView(v);
+                        deep = null;
+                    }
+                    fast.setAlpha(1f);
+                }
+            });
+
+            deep = v;
+            addView(v, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            try {
+                v.setImage(ImageSource.uri(uri));
+            } catch (Throwable t) {
+                log(ViewerSettings.LogLevel.WARN, "深缩放初始化失败: " + t);
+                removeDeep();
+            }
+        }
+
+        private void removeDeep() {
+            if (deep == null) return;
+            try {
+                removeView(deep);
+                deep.recycle();
+            } catch (Throwable ignored) { }
+            deep = null;
+        }
+
+        // ── GIF ──
+
+        private void loadGif(final int mySeq, final ViewerSource src) {
+            new Thread(() -> {
+                pl.droidsonroids.gif.GifDrawable drawable = null;
+                String local = src.resolvable(ImageViewerActivity.this);
+                try {
+                    if (local == null) throw new IllegalStateException("no path");
+                    if (src.kind == ViewerSource.Kind.URI) {
+                        drawable = new pl.droidsonroids.gif.GifDrawable(
+                                getContentResolver(), Uri.parse(local));
+                    } else {
+                        drawable = new pl.droidsonroids.gif.GifDrawable(local);
+                    }
+                } catch (Throwable t) {
+                    log(ViewerSettings.LogLevel.WARN, "GIF 加载失败，回退静态图: " + t);
+                }
+                final pl.droidsonroids.gif.GifDrawable fd = drawable;
                 post(() -> {
                     if (isDestroyed()) {
-                        // Activity 已销毁：这个位图再也不会被贴上，立即回收
-                        if (fb != null && !fb.isRecycled()) fb.recycle();
+                        if (fd != null) fd.recycle();
                         return;
                     }
                     if (mySeq != seq) {
-                        // 序号已变（用户翻页/页面重建）→ 这张图没人用，必须回收。
-                        // 旧实现直接 return，而 fb 是 decodeSampled 出的 ARGB_8888
-                        // 大图（高清模式可达几十 MB），不回收就等 GC —— 翻页几分
-                        // 就能把堆撑爆。
-                        if (fb != null && !fb.isRecycled()) fb.recycle();
+                        if (fd != null) fd.recycle();
+                        return;
+                    }
+                    if (fd == null) {
+                        // 不是动图或解码失败：走静态路径
+                        loadFast(mySeq, src, ViewerSettings.Quality.HIGH);
                         return;
                     }
                     decoding = false;
-                    boundActualQuality = actualQ[0];
-                    if (fb == null) {
-                        return;   // 解码失败：留空白，不弹 toast 打扰翻页
+                    clearFast();
+                    if (gifView == null) {
+                        gifView = new pl.droidsonroids.gif.GifImageView(ImageViewerActivity.this);
+                        gifView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        gifView.setOnTouchListener((v, ev) -> { taps.onTouchEvent(ev); return false; });
+                        addView(gifView, new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT));
                     }
-                    // 换图前把旧图的位图也回收：这个 ImagePage
-                    // 是不回收 ViewHolder 的（ViewPager2 复用）,
-                    // 否则翻过的高清图会一张张堆在堆里。
-                    android.graphics.drawable.Drawable old = iv.getDrawable();
-                    iv.setImageBitmap(fb);
-                    if (old instanceof android.graphics.drawable.BitmapDrawable) {
-                        Bitmap ob = ((android.graphics.drawable.BitmapDrawable) old).getBitmap();
-                        if (ob != null && ob != fb && !ob.isRecycled()) ob.recycle();
-                    }
-                    iv.animate().alpha(1f).setDuration(FADE_MS).start();
-                    resetZoomMatrix();
+                    gifView.setImageDrawable(fd);
+                    gifView.setAlpha(0f);
+                    gifView.animate().alpha(1f).setDuration(FADE_MS).start();
                 });
-            }, "HyImgDecode").start();
+            }, "HyGifDecode").start();
         }
 
-        boolean isZoomedIn() {
-            android.graphics.drawable.Drawable d = iv.getDrawable();
-            if (d == null) return false;
-            int vw = iv.getWidth(), vh = iv.getHeight();
-            int dw = d.getIntrinsicWidth(), dh = d.getIntrinsicHeight();
-            if (vw <= 0 || vh <= 0 || dw <= 0 || dh <= 0) return false;
-            float fit = Math.min((float) vw / dw, (float) vh / dh);
-            float[] v = new float[9];
-            matrix.getValues(v);
-            return v[android.graphics.Matrix.MSCALE_X] > fit * 1.1f;
-        }
-
-        void resetZoom() {
-            resetZoomMatrix();
-            iv.setImageMatrix(matrix);
-        }
-
-        /** 居中适配显示（初始与双击还原共用） */
-        void resetZoomMatrix() {
-            int vw = iv.getWidth(), vh = iv.getHeight();
-            android.graphics.drawable.Drawable d = iv.getDrawable();
-            if (d == null || vw == 0 || vh == 0) {
-                matrix.reset();
-                iv.setImageMatrix(matrix);
-                return;
+        private void removeGif() {
+            if (gifView == null) return;
+            android.graphics.drawable.Drawable d = gifView.getDrawable();
+            gifView.setImageDrawable(null);
+            if (d instanceof pl.droidsonroids.gif.GifDrawable) {
+                ((pl.droidsonroids.gif.GifDrawable) d).recycle();
             }
-            float sx = (float) vw / d.getIntrinsicWidth();
-            float sy = (float) vh / d.getIntrinsicHeight();
-            float s = Math.min(sx, sy);
-            float dx = (vw - d.getIntrinsicWidth() * s) / 2f;
-            float dy = (vh - d.getIntrinsicHeight() * s) / 2f;
-            matrix.reset();
-            matrix.postScale(s, s);
-            matrix.postTranslate(dx, dy);
-            iv.setImageMatrix(matrix);
+            removeView(gifView);
+            gifView = null;
         }
 
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-            super.onSizeChanged(w, h, ow, oh);
-            resetZoomMatrix();
+        // ── 状态 ──
+
+        /** 是否处于放大状态（决定垂直拖动与翻页是否让位） */
+        private boolean isZoomed() {
+            if (deep == null || deep.getVisibility() != View.VISIBLE || !deep.isReady()) {
+                return false;
+            }
+            return deep.getScale() > deep.getMinScale() * 1.01f;
         }
+
+        void releaseBitmap() {
+            seq++;
+            removeDeep();
+            removeGif();
+            clearFast();
+        }
+
+        @Override public void onDetachedFromWindow() {
+            // 页面被回收：在途解码靠 seq 作废，图层里的位图立即释放
+            seq++;
+            removeDeep();
+            removeGif();
+            clearFast();
+            super.onDetachedFromWindow();
+        }
+
+        // ── 垂直拖动：下滑关闭 / 上滑信息层 ──
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    verticalDrag = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (isZoomed()) return false;
+                    float dx = Math.abs(ev.getX() - downX);
+                    float dy = Math.abs(ev.getY() - downY);
+                    if (dy > slop && dy > dx * 1.5f) {
+                        verticalDrag = true;
+                        return true;
+                    }
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            // 快速层阶段（深缩放层还没就绪）事件会落到这里，
+            // 深缩放层就绪后由它的 OnTouchListener 代喂，两条路都要覆盖
+            taps.onTouchEvent(ev);
+
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    // 必须消费，否则收不到后续 MOVE/UP
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    if (!verticalDrag) return true;
+                    float dy = ev.getY() - downY;
+                    setTranslationY(dy);
+                    float fade = Math.max(0.35f, 1f - Math.abs(dy) / (getHeight() * 1.2f));
+                    setAlpha(fade);
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (!verticalDrag) return true;
+                    verticalDrag = false;
+                    float dy = getTranslationY();
+                    float h = getHeight();
+                    if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                        if (dy > h * 0.20f) {
+                            // 下滑够远：带动画关闭
+                            animate().translationY(h).alpha(0f)
+                                    .setDuration(160)
+                                    .withEndAction(ImageViewerActivity.this::finish)
+                                    .start();
+                            return true;
+                        }
+                        if (dy < -h * 0.10f) {
+                            // 上滑：呼出信息层
+                            resetDrag();
+                            if (!infoVisible) toggleInfo();
+                            return true;
+                        }
+                    }
+                    resetDrag();
+                    return true;
+                }
+            }
+            return true;
+        }
+
+        private void resetDrag() {
+            animate().translationY(0f).alpha(1f).setDuration(160).start();
+        }
+    }
+
+    // ══════ 信息层 ══════
+
+    private void toggleInfo() {
+        infoVisible = !infoVisible;
+        if (infoVisible) {
+            refreshInfo();
+            infoPanel.setVisibility(View.VISIBLE);
+            infoPanel.setAlpha(0f);
+            infoPanel.animate().alpha(1f).setDuration(160).start();
+            // 信息层与操作栏互斥：否则文字被按钮压住
+            setBarsVisible(false);
+        } else {
+            infoPanel.animate().alpha(0f).setDuration(160)
+                    .withEndAction(() -> infoPanel.setVisibility(View.GONE))
+                    .start();
+        }
+    }
+
+    private void refreshInfo() {
+        final ViewerSource src = current;
+        if (src == null) return;
+        infoBody.setText("读取中…");
+        new Thread(() -> {
+            String text;
+            try {
+                text = ExifInfo.describe(ImageViewerActivity.this, src);
+            } catch (Throwable t) {
+                text = "读取失败：" + t;
+            }
+            final String out = text;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (current != src) return;   // 期间翻页了
+                infoBody.setText(out);
+            });
+        }, "HyExif").start();
     }
 
     // ══════ 状态栏与 insets ══════
@@ -653,6 +762,8 @@ public class ImageViewerActivity extends Activity {
             top.setPadding(top.getPaddingLeft(), sys.top + dp(8), top.getPaddingRight(), dp(8));
             bot.setPadding(bot.getPaddingLeft(), dp(10),
                     bot.getPaddingRight(), sys.bottom + dp(10));
+            infoPanel.setPadding(infoPanel.getPaddingLeft(), infoPanel.getPaddingTop(),
+                    infoPanel.getPaddingRight(), sys.bottom + dp(14));
         };
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) { applyInsets.onClick(null); }
@@ -676,11 +787,6 @@ public class ImageViewerActivity extends Activity {
      * 不动用户在别的压缩包里开的缓存。</p>
      */
     @Override protected void onDestroy() {
-        // 先注销回调 + 逐页回收位图，再 super。
-        //
-        // 原实现只清 zip 磁盘缓存：翻页回调未注销，解码线程回来后还会向
-        // 已销毁的 View 写位图；每页持有的 Bitmap 全靠 GC。旋转大图相册时
-        // 旧 Activity 被解码线程延长生命周期，堆峰值翻倍。
         if (pager != null && pageCallback != null) {
             try {
                 pager.unregisterOnPageChangeCallback(pageCallback);
@@ -690,7 +796,6 @@ public class ImageViewerActivity extends Activity {
             pageCallback = null;
         }
         try {
-            // ViewPager2 的子 0 是内部 RecyclerView，页在它下面
             android.view.ViewGroup vg = pager == null ? null
                     : (android.view.ViewGroup) pager.getChildAt(0);
             if (vg != null) {
@@ -707,8 +812,8 @@ public class ImageViewerActivity extends Activity {
         try {
             java.util.Set<String> archives = new java.util.HashSet<>();
             if (gallery != null) {
-                for (String p : gallery) {
-                    String a = com.aliya.hyfilemgr.archive.ZipCache.archiveOf(p);
+                for (ViewerSource src : gallery) {
+                    String a = com.aliya.hyfilemgr.archive.ZipCache.archiveOf(src.raw);
                     if (a != null) archives.add(a);
                 }
             }
@@ -722,43 +827,36 @@ public class ImageViewerActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    // ══════ 高清模式 ══════
+    // ══════ 画质 ══════
 
     /**
-     * 高清模式开关（长按图片切换，只影响当前页重新解码）。
+     * 长按循环切换查看画质（只影响本次会话，不回写设置）。
      *
      * <p>默认值来自设置页「图片查看器 → 高清模式」（持久化在
-     * hyvq_filemgr 的 viewer_hd_default）。长按只改本次会话，不回写设置——
-     * 临时行为不覆盖用户偏好。</p>
+     * hyvq_filemgr 的 viewer_hd_default）。临时行为不覆盖用户偏好。</p>
      */
     private void toggleHd() {
-        // 长按循环切换查看画质（只影响本次会话，不回写设置）
         ViewerSettings.Quality cur = currentViewQuality();
         ViewerSettings.Quality[] all = ViewerSettings.Quality.values();
         int next = (cur.ordinal() + 1) % all.length;
         sessionViewQuality = all[next];
         UiKit.toast(this, "查看画质：" + all[next].label);
-        // 强制当前页重新解码
-        if (adapter != null) {
-            View page = findPage(galleryIndex);
-            if (page instanceof ImagePage) {
-                ImagePage ip = (ImagePage) page;
-                ip.boundPath = null;
-                ip.boundQuality = null;
-                ip.ensureLoaded(settings.viewQuality, sessionViewQuality);
-            }
+        View page = findPage(galleryIndex);
+        if (page instanceof ImagePage) {
+            ImagePage ip = (ImagePage) page;
+            ip.bindSource = null;
+            ip.boundQuality = null;
+            ip.ensureLoaded(settings.viewQuality, sessionViewQuality);
         }
     }
 
-
     /**
-     * 单张位图的解码像素上限（ARGB_8888 下 16MP ≈ 64MB）。
+     * 快速层的单张位图解码上限（ARGB_8888 下 16MP ≈ 64MB）。
      *
-     * <p>为什么要硬闸：采样率的 while 循环都有 {@code sample < 32} 上界，极端尺寸（如 20000×20000）会停在 32 仍然很大；
-     * 而且「单边不超屏幕 N 倍」对正方形大图不敏感。总像素数才是内存的真实来源。</p>
+     * <p><b>只约束快速层</b>：深缩放层是分块解码的，不会一次把整张图读进内存，
+     * 所以 48MP 的原图依然能放大到 1:1 —— 这正是引入 SSIV 的意义。</p>
      */
-    private static final long MAX_DECODE_PIXELS = 16_000_000L;
-
+    private static final long MAX_FAST_PIXELS = 16_000_000L;
 
     /** 当前应使用的查看画质（会话覆盖优先） */
     private ViewerSettings.Quality currentViewQuality() {
@@ -766,40 +864,29 @@ public class ImageViewerActivity extends Activity {
     }
 
     /**
-     * 按指定画质解码，带内存预算闸。
-     *
-     * <p>原实现只有一个布尔 {@code hdMode}，两档的采样规则几乎相同，
-     * 只有色深不同 —— 用户看不出「高清」到底高在哪。</p>
-     *
-     * <p>现在四档（原图 / 高清 / 标准 / 低）由
-     * {@link MemoryBudget#sampleSizeFor} 统一计算采样率，
-     * 并由 {@link MemoryBudget#resolveQuality} 在内存超预算时自动降级。</p>
+     * 快速层解码：按画质档位算采样率，并受内存预算与像素上限约束。
      */
-    private Bitmap decodeWithQuality(String src, boolean isUri, ViewerSettings.Quality wanted,
-                                     ViewerSettings.Quality[] outActual)
-            throws Exception {
-        // zip 虚拟路径：先解出到 cacheDir/zipview（查看器页每次只解当前页）
-        if (src != null && src.startsWith(ZIP_PREFIX)) {
-            src = extractZipEntry(src);
-            if (src == null) return null;
-            isUri = false;
-        }
+    private Bitmap decodeFast(ViewerSource src, ViewerSettings.Quality wanted,
+                              ViewerSettings.Quality[] outActual) throws Exception {
+        String path = src.resolvable(this);
+        if (path == null) return null;
+        boolean isUri = src.kind == ViewerSource.Kind.URI;
+
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         if (isUri) {
-            try (InputStream in = getContentResolver().openInputStream(Uri.parse(src))) {
+            try (InputStream in = getContentResolver().openInputStream(Uri.parse(path))) {
                 BitmapFactory.decodeStream(in, null, o);
             }
         } else {
-            BitmapFactory.decodeFile(src, o);
+            BitmapFactory.decodeFile(path, o);
         }
-        // ① 按期望画质算采样率
+
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
         int sample = MemoryBudget.sampleSizeFor(wanted, o.outWidth, o.outHeight,
                 screenW, screenH);
 
-        // ② 内存预算闸：超限则降级（原图 → 高清 → 标准 → 低）
         long used = MemoryBudget.usedHeapBytes();
         ViewerSettings.Quality actual = MemoryBudget.resolveQuality(
                 wanted, o.outWidth, o.outHeight, screenW, screenH,
@@ -813,50 +900,67 @@ public class ImageViewerActivity extends Activity {
                             + settings.memoryLimitMb + "MB）");
         }
 
-        // ③ 原图档的像素硬闸。
-        //
-        // 内存预算闸在默认配置下基本不触发（默认上限 1024MB 超过多数机器的
-        // maxMemory，比值恒真），极端尺寸完全靠这道闸兜底：
-        // 30000×30000 全尺寸 ARGB_8888 约 3.6GB，必然 OOM 且无第二次机会。
+        // 快速层像素上限：超大图不在这里硬解，交给深缩放层分块
         if (actual == ViewerSettings.Quality.ORIGINAL
-                && (long) o.outWidth * o.outHeight > MAX_DECODE_PIXELS) {
+                && (long) o.outWidth * o.outHeight > MAX_FAST_PIXELS) {
             actual = ViewerSettings.Quality.HIGH;
             sample = MemoryBudget.sampleSizeFor(actual, o.outWidth, o.outHeight,
                     screenW, screenH);
-            log(ViewerSettings.LogLevel.WARN,
-                    "原图超 " + (MAX_DECODE_PIXELS / 1_000_000) + "MP，降为高清: "
-                            + o.outWidth + "×" + o.outHeight);
         }
 
         o.inSampleSize = sample;
         o.inJustDecodeBounds = false;
-        // RGB_565 只有 LOW 档用，其余都是 ARGB_8888
         o.inPreferredConfig = actual == ViewerSettings.Quality.LOW
                 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
 
         log(ViewerSettings.LogLevel.DEBUG,
                 "解码 " + o.outWidth + "x" + o.outHeight
                         + " → sample=" + sample + " " + actual.label
-                        + " 预估 " + (MemoryBudget.estimateBytes(o.outWidth, o.outHeight,
-                        sample, actual) / 1024 / 1024) + "MB"
                         + " 堆已用 " + (used / 1024 / 1024) + "MB");
 
         if (outActual != null) outActual[0] = actual;
 
         if (isUri) {
-            try (InputStream in = getContentResolver().openInputStream(Uri.parse(src))) {
+            try (InputStream in = getContentResolver().openInputStream(Uri.parse(path))) {
                 return BitmapFactory.decodeStream(in, null, o);
             }
         }
-        return BitmapFactory.decodeFile(src, o);
+        return BitmapFactory.decodeFile(path, o);
     }
 
     /**
-     * 按设置里的日志等级记录。
+     * 双击目标的缩放比例：让双击后图片正好铺满一个方向。
      *
-     * <p>只用于图片查看器的诊断信息（解码耗时、内存占用、降级事件）。
-     * 默认为 WARN，只在异常时输出；调到 INFO/DEBUG 才记常规信息。</p>
+     * <p>固定 2 倍的问题：长图（宽高比远离屏幕）双击后只放大到一半高度，
+     * 用户还得再拖。Fossify 为此连修三版，算法就是比宽高比。</p>
+     *
+     * @return 目标 scale；无法判断时返回 -1（沿用库默认）
      */
+    private float doubleTapScaleFor(int imgW, int imgH) {
+        if (imgW <= 0 || imgH <= 0) return -1f;
+        int vw = pager.getWidth(), vh = pager.getHeight();
+        if (vw <= 0 || vh <= 0) return -1f;
+
+        float fillW = vw / (float) imgW;      // 按宽度铺满
+        float fillH = vh / (float) imgH;      // 按高度铺满
+        float fit = Math.min(fillW, fillH);   // 整图装进屏幕（SSIV 的最小缩放）
+        float fill = Math.max(fillW, fillH);  // 铺满屏幕（会裁切）
+
+        // 图片比例与屏幕接近：铺满与装下差不多，双击用 2 倍更自然
+        if (fill <= fit * 1.05f) return fit * 2f;
+        // 否则双击直接到「铺满」，长图不会再停在半屏
+        return fill;
+    }
+
+    /** 按设备 DPI 选瓦片精度：高分屏要更细的瓦片，低端机省内存 */
+    private int minTileDpi() {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        float avg = (m.xdpi + m.ydpi) / 2f;
+        if (avg > 400) return 320;
+        if (avg > 300) return 220;
+        return 160;
+    }
+
     private void log(ViewerSettings.LogLevel level, String msg) {
         if (!settings.logLevel.allows(level)) return;
         switch (level) {
@@ -866,27 +970,6 @@ public class ImageViewerActivity extends Activity {
             case DEBUG: android.util.Log.d(TAG_IV, msg); break;
             default: break;
         }
-    }
-
-    /** ZIP 虚拟路径前缀（与模块 PREFIX_ZIP 一致） */
-    private static final String ZIP_PREFIX = "zip://";
-
-    /**
-     * 解开 {@code zip://<zip绝对路径>/<包内条目>}，把条目写到 cacheDir/zipview 并返回本地路径。
-     *
-     * <p>缓存文件名带「zip 路径哈希 + 条目名」前缀，避免不同压缩包内同名条目互相覆盖。
-     * 已解出过则直接复用（同一个包反复翻页不重复解）。</p>
-     *
-     * @return 本地文件路径；失败返回 null
-     */
-    private String extractZipEntry(String virtPath) {
-        String[] parts = com.aliya.hyfilemgr.archive.ZipCache.splitVirtual(virtPath);
-        if (parts == null) return null;
-        // 统一走 ZipCache：它负责 SHA-256 命名、per-archive 追踪、
-        // 总量上限淘汰，并且支持「退出压缩包时清理」（用户要求）。
-        return com.aliya.hyfilemgr.archive.ZipCache.extractPath(
-                this, com.aliya.hyfilemgr.archive.ZipCache.DIR_VIEW,
-                parts[0], parts[1]);
     }
 
     // ══════ 顶/底栏显隐 ══════
@@ -899,23 +982,24 @@ public class ImageViewerActivity extends Activity {
         barsVisible = show;
         int vis = show ? View.VISIBLE : View.GONE;
         topBar.setVisibility(vis);
-        bottomBar.setVisibility(vis);
+        bottomBar.setVisibility(show && !infoVisible ? View.VISIBLE : View.GONE);
 
         View root = findViewById(com.aliya.hyfilemgr.R.id.iv_root);
         ImageView backBtn = findViewById(com.aliya.hyfilemgr.R.id.btn_iv_back);
+        ImageView infoBtn = findViewById(com.aliya.hyfilemgr.R.id.btn_iv_info);
         TextView title = findViewById(com.aliya.hyfilemgr.R.id.tv_iv_title);
         TextView info = findViewById(com.aliya.hyfilemgr.R.id.tv_iv_info);
         TextView counter = findViewById(com.aliya.hyfilemgr.R.id.tv_iv_counter);
         int mainText = show ? 0xFF1A1A1A : 0xFFFFFFFF;
-        int subText = show ? 0x991A1A1A : 0x99FFFFFF;
         int scrim = show ? 0x00000000 : 0x99000000;
         topBar.setBackgroundColor(scrim);
         bottomBar.setBackgroundColor(scrim);
         backBtn.setColorFilter(mainText);
+        infoBtn.setColorFilter(mainText);
         title.setTextColor(mainText);
-        info.setTextColor(subText);
-        counter.setTextColor(subText);
-        tintBottomButtons(mainText, subText);
+        info.setTextColor(mainText);
+        counter.setTextColor(mainText);
+        tintBottomButtons(mainText);
 
         android.animation.ValueAnimator bgAnim = android.animation.ValueAnimator.ofObject(
                 new android.animation.ArgbEvaluator(), currentBg, show ? 0xFFFFFFFF : 0xFF000000);
@@ -933,40 +1017,38 @@ public class ImageViewerActivity extends Activity {
                 .setAppearanceLightStatusBars(show);
     }
 
-
     /** 底部栏三按钮图标+文字换色 */
-    private void tintBottomButtons(int iconColor, int textColor) {
+    private void tintBottomButtons(int color) {
         int[][] ids = {
                 {com.aliya.hyfilemgr.R.id.btn_iv_share, com.aliya.hyfilemgr.R.id.iv_share_icon},
                 {com.aliya.hyfilemgr.R.id.btn_iv_delete, com.aliya.hyfilemgr.R.id.iv_delete_icon},
-                {com.aliya.hyfilemgr.R.id.btn_iv_wallpaper, com.aliya.hyfilemgr.R.id.iv_wallpaper_icon}};
+                {com.aliya.hyfilemgr.R.id.btn_iv_wallpaper,
+                        com.aliya.hyfilemgr.R.id.iv_wallpaper_icon}};
         for (int[] pair : ids) {
             LinearLayout row = findViewById(pair[0]);
             ImageView icon = row.findViewById(pair[1]);
             TextView label = (TextView) row.getChildAt(1);
-            icon.setColorFilter(iconColor);
-            label.setTextColor(textColor);
+            icon.setColorFilter(color);
+            label.setTextColor(color);
         }
     }
 
     // ══════ 底部功能栏动作 ══════
 
     /** 系统分享：content:// 用原 Uri，本地文件走 FileProvider，zip 条目先解出 */
-    private void shareImage(String path, String uriStr, boolean isUri) {
+    private void shareImage(ViewerSource src) {
+        if (src == null) return;
         try {
-            String realPath = path;
-            if (path != null && path.startsWith(ZIP_PREFIX)) {
-                realPath = extractZipEntry(path);
-                if (realPath == null) {
-                    UiKit.toast(this, "解出失败，无法分享");
-                    return;
-                }
+            String realPath = src.resolvable(this);
+            if (realPath == null) {
+                UiKit.toast(this, "解出失败，无法分享");
+                return;
             }
             Uri uri;
             String name;
-            if (isUri) {
-                uri = Uri.parse(uriStr);
-                name = "image";
+            if (src.kind == ViewerSource.Kind.URI) {
+                uri = Uri.parse(realPath);
+                name = src.displayName;
             } else {
                 File f = new File(realPath);
                 uri = androidx.core.content.FileProvider.getUriForFile(
@@ -1090,13 +1172,15 @@ public class ImageViewerActivity extends Activity {
     private String getMimeType(String name) {
         String ext = "";
         int i = name.lastIndexOf('.');
-        if (i >= 0) ext = name.substring(i + 1).toLowerCase(java.util.Locale.ROOT);
+        if (i >= 0) ext = name.substring(i + 1).toLowerCase(Locale.ROOT);
         switch (ext) {
             case "png": return "image/png";
             case "jpg": case "jpeg": return "image/jpeg";
             case "gif": return "image/gif";
             case "webp": return "image/webp";
             case "bmp": return "image/bmp";
+            case "heic": case "heif": return "image/heic";
+            case "avif": return "image/avif";
             default: return null;
         }
     }
