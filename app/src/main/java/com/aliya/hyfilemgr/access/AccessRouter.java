@@ -1,5 +1,7 @@
 package com.aliya.hyfilemgr.access;
 
+import com.aliya.hyfilemgr.priv.RootDirLister;
+
 import android.content.Context;
 
 import java.io.File;
@@ -32,10 +34,19 @@ public final class AccessRouter {
 
         String p = normalize(path);
 
-        // ── 特殊路径路由（虚拟层）──
-        // root 已移除：系统路径一律走虚拟白名单层 + App 自身权限。
-        if (p.equals("/")) return RootVirtualStrategy.listRoot();
-        if (p.equals("/data")) return RootVirtualStrategy.listData();
+        // ── 特殊路径路由（虚拟层 / root 真实列举）──
+        // 有 root 授权时，/ 与 /data 直接让 root 列真实内容（完整读取）；
+        // 否则退回虚拟白名单层 + App 自身权限。
+        if (p.equals("/")) {
+            List<FileEntry> rooted = RootDirLister.list(p);
+            if (rooted != null) return AccessResult.ok(rooted, "Root");
+            return RootVirtualStrategy.listRoot();
+        }
+        if (p.equals("/data")) {
+            List<FileEntry> rooted = RootDirLister.list(p);
+            if (rooted != null) return AccessResult.ok(rooted, "Root");
+            return RootVirtualStrategy.listData();
+        }
         if (p.equals(PkgStrategy.APP_DIR)) return PkgStrategy.listAppDir(ctx);
         if (PkgStrategy.isPackageTop(p)) return PkgStrategy.listPackageTop(ctx, p);
         if (p.equals(StorageStrategy.STORAGE_DIR)) return StorageStrategy.listVolumes(ctx);
@@ -69,6 +80,11 @@ public final class AccessRouter {
                 }
             }
         }
+        // 真实读取被权限挡住时，有 root 就交给 root 列（/data/app、/system/priv-app
+        // 这类目录普通 UID + SELinux 读不到，root 不受限）
+        List<FileEntry> rooted = RootDirLister.list(p);
+        if (rooted != null) return AccessResult.ok(rooted, "Root");
+
         // 无权限且无虚拟信息 → 静默空（对齐 MT 空列表行为，不报错）
         return AccessResult.denied("Real");
     }

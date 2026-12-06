@@ -245,6 +245,20 @@ public final class RootPrivilege implements Privilege {
         return execOneShot(command, timeoutMs);
     }
 
+    /**
+     * 以 root 执行一条命令，供其它模块（目录列举等）使用。
+     *
+     * @return 执行结果；无可用通道时返回 null
+     */
+    public static Privilege.Result run(String command, int timeoutMs) {
+        try {
+            return execStatic(command, timeoutMs);
+        } catch (Throwable t) {
+            Log.w(TAG, "root run failed", t);
+            return null;
+        }
+    }
+
     /** 丢弃常驻壳（超时、重新探测、进程死亡时调用） */
     private static void destroyShell() {
         RootShell s = shell;

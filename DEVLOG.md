@@ -69,6 +69,22 @@ Root 通道能认出具体管理器：SukiSU / KernelSU / KernelSU Next / APatch
 权限页多一行「执行自检」，后台跑一次 `id` 并显示耗时（如 `uid=0 · 12ms`）。
 只看授权状态无法区分「授权了但执行失败」，这一行给出确定结论。
 
+### 新增：有 root 时根目录与受限目录按真实内容列出
+
+此前 `/` 和 `/data` 只能看到一份虚拟白名单（因为普通 UID + SELinux 读不到），
+`Android/data` 靠零宽别名绕路径串拦截。现在 root 已授权时：
+
+- `/` 直接列真实内容（包含 `acct`、`config`、`dev`、`proc` 等全部条目）
+- `/data` 同样列出真实内容，可继续进入 `/data/app`、`/data/system` 等
+- 其它普通读取被权限挡住的目录（`/system/priv-app` 等）自动回退到 root 列举
+
+实现用 `find -mindepth 1 -maxdepth 1 -exec stat -c '%F|%s|%Y|%n' {} +`：
+一次 find 批量 stat，目录多大都只起两个进程；名字带空格不会错位。
+未授权或命令失败时行为不变（仍走原来的虚拟层/别名路径）。
+
+注意：这一版只解决「列得全、进得去」。对 root 目录里文件的复制/删除/打开
+仍走应用自身权限，可能失败 —— 按你的要求先只做读取。
+
 ### 改进：root 执行改为常驻 shell
 
 按 libsu 的做法开一条常驻交互式 `su`，命令走 stdin、用标记行判断终点，
