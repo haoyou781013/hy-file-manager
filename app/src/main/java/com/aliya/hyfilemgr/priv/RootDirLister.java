@@ -1,5 +1,6 @@
 package com.aliya.hyfilemgr.priv;
 
+import android.content.Context;
 import android.util.Log;
 
 import com.aliya.hyfilemgr.access.FileEntry;
@@ -37,6 +38,22 @@ public final class RootDirLister {
      *         （调用方据此决定是否回退到原来的策略）
      */
     public static List<FileEntry> list(String path) {
+        return list(null, path);
+    }
+
+    /**
+     * 列举目录。
+     *
+     * <p>{@code /data/app} 特判：多做一级列举，把 {@code ~~hash==} 目录对应到
+     * 里面的 {@code 包名-1} 目录，写进 {@link FileEntry#packageName}，
+     * 界面据此叠应用图标（MT 的做法：真实名字 + 应用图标）。</p>
+     */
+    public static List<FileEntry> list(Context ctx, String path) {
+        if ("/data/app".equals(path)) {
+            List<FileEntry> app = listDataApp();
+            if (app != null) return app;
+            // 失败退回普通列举，至少能看到目录
+        }
         if (path == null || path.isEmpty()) return null;
         // 用缓存的授权状态判断，不能在列举时再去起进程探测
         if (!"granted".equals(RootPrivilege.state())) return null;
@@ -59,6 +76,63 @@ public final class RootDirLister {
             if (e != null) out.add(e);
         }
         return out;
+    }
+
+    /**
+     * {@code /data/app} 的两级列举。
+     *
+     * <p>一次 find 覆盖两层：第一层是 {@code ~~hash==}，第二层是
+     * {@code 包名-1}。用第二层的目录名还原包名（去掉末尾 {@code -数字}），
+     * 记到第一层条目的 {@code packageName} 上。</p>
+     */
+    private static List<FileEntry> listDataApp() {
+        String cmd = "find /data/app -mindepth 1 -maxdepth 2"
+                + " -exec stat -c '%F|%s|%Y|%n' {} + 2>/dev/null";
+        Privilege.Result r = RootPrivilege.run(cmd, TIMEOUT_MS);
+        if (r == null || !r.ok()) return null;
+
+        final String base = "/data/app/";
+        java.util.LinkedHashMap<String, FileEntry> top = new java.util.LinkedHashMap<>();
+        java.util.HashMap<String, String> hashToPkg = new java.util.HashMap<>();
+
+        for (String line : r.out.split("\n")) {
+            FileEntry e = parse(line);
+            if (e == null) continue;
+            if (!e.path.startsWith(base)) continue;
+            String rel = e.path.substring(base.length());
+            int slash = rel.indexOf('/');
+            if (slash < 0) {
+                top.put(e.path, e);
+            } else {
+                String hash = rel.substring(0, slash);
+                String child = rel.substring(slash + 1);
+                // 只要第二层的目录：vmdl*.tmp 下面是 base.apk（文件），跳过
+                if (child.indexOf('/') >= 0 || !e.isDir()) continue;
+                String pkg = stripVersion(child);
+                if (pkg.indexOf('.') > 0 && pkg.indexOf(' ') < 0) {
+                    hashToPkg.put(base + hash, pkg);
+                }
+            }
+        }
+        for (java.util.Map.Entry<String, FileEntry> en : top.entrySet()) {
+            String pkg = hashToPkg.get(en.getKey());
+            if (pkg != null) en.getValue().packageName = pkg;
+        }
+        return new ArrayList<>(top.values());
+    }
+
+    /**
+     * 去掉包名目录末尾的随机后缀。
+     *
+     * <p>实测（Android 10）：{@code /data/app/~~hash==/} 下的目录形如
+     * {@code com.tencent.mobileqq-oKMS5rSVLdqs0noNVdY_zQ==}，
+     * 后缀不是版本号而是签名哈希片段，且 Java 包名本身不允许出现 {@code -}，
+     * 所以按最后一个 {@code -} 切即可。</p>
+     */
+    private static String stripVersion(String dir) {
+        int dash = dir.lastIndexOf('-');
+        if (dash <= 0 || dash == dir.length() - 1) return dir;
+        return dir.substring(0, dash);
     }
 
     /** 解析一行 {@code 类型|大小|秒|路径} */

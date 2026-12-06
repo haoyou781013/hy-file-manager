@@ -78,6 +78,9 @@ Root 通道能认出具体管理器：SukiSU / KernelSU / KernelSU Next / APatch
 - `/data` 同样列出真实内容，可继续进入 `/data/app`、`/data/system` 等
 - `/storage`、`/storage/emulated` 不再走卷枚举，直接列出真实内容
   （`emulated`、`self` 等，不再标「虚」）
+- `/data/app` 按 MT 的方式显示：真实目录名（`~~hash==`）+ 应用图标角标。
+  做法是多列一层，用 `~~hash==/包名-随机后缀` 还原包名
+  （实测后缀不是版本号而是签名哈希片段，按最后一个 `-` 切）
 - 其它普通读取被权限挡住的目录（`/system/priv-app` 等）自动回退到 root 列举
 
 实现用 `find -mindepth 1 -maxdepth 1 -exec stat -c '%F|%s|%Y|%n' {} +`：

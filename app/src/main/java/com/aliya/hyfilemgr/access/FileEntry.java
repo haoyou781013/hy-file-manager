@@ -35,6 +35,14 @@ public class FileEntry {
     public final boolean parent;
 
     /**
+     * 该条目对应的应用包名（可空）。
+     *
+     * <p>用于 {@code /data/app/~~hash==} 这类目录：真实名字是哈希，
+     * 界面靠这个字段叠应用图标角标（对齐 MT 的显示）。</p>
+     */
+    public String packageName;
+
+    /**
      * 小写名缓存（供 {@code naturalCompare} 排序用）。{@code null} 表示尚未计算。
      *
      * <p><b>为什么需要</b>：名称排序用 {@code Collections.sort}，比较次数约

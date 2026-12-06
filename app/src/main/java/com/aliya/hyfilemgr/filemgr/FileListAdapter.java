@@ -381,8 +381,12 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         // 只对 Android/data、obb、media 下的包名子目录生效，其余行一律 GONE。
         // 注意：仅视觉标记，不改变点击行为（点击仍是进入文件夹）。
         if (h.appBadge != null) {
-            if (appBadgeEnabled && isPackageDir(e)) {
-                android.graphics.drawable.Drawable d = appIconFor(e.name);
+            // /data/app 的哈希目录由列举器写好 packageName；其余包名目录按名字判断
+            String badgePkg = e.packageName != null
+                    ? e.packageName
+                    : (isPackageDir(e) ? e.name : null);
+            if (appBadgeEnabled && badgePkg != null) {
+                android.graphics.drawable.Drawable d = appIconFor(badgePkg);
                 if (d != null) {
                     h.appBadge.setImageDrawable(d);
                     h.appBadge.setVisibility(View.VISIBLE);

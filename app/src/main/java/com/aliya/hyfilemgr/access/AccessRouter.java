@@ -47,8 +47,18 @@ public final class AccessRouter {
             if (rooted != null) return AccessResult.ok(rooted, "Root");
             return RootVirtualStrategy.listData();
         }
-        if (p.equals(PkgStrategy.APP_DIR)) return PkgStrategy.listAppDir(ctx);
-        if (PkgStrategy.isPackageTop(p)) return PkgStrategy.listPackageTop(ctx, p);
+        // /data/app：真实列举时名字是 ~~hash==，列两层补出包名供界面叠图标；
+        // root 不可用时退回包名映射视图
+        if (p.equals(PkgStrategy.APP_DIR)) {
+            List<FileEntry> rooted = RootDirLister.list(ctx, p);
+            if (rooted != null && !rooted.isEmpty()) return AccessResult.ok(rooted, "Root");
+            return PkgStrategy.listAppDir(ctx);
+        }
+        if (PkgStrategy.isPackageTop(p)) {
+            List<FileEntry> rooted = RootDirLister.list(p);
+            if (rooted != null) return AccessResult.ok(rooted, "Root");
+            return PkgStrategy.listPackageTop(ctx, p);
+        }
         if (p.equals(StorageStrategy.STORAGE_DIR) || p.equals(StorageStrategy.STORAGE_DIR + "/emulated")) {
             List<FileEntry> rooted = RootDirLister.list(p);
             if (rooted != null) return AccessResult.ok(rooted, "Root");
