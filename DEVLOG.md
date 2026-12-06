@@ -76,6 +76,8 @@ Root 通道能认出具体管理器：SukiSU / KernelSU / KernelSU Next / APatch
 
 - `/` 直接列真实内容（包含 `acct`、`config`、`dev`、`proc` 等全部条目）
 - `/data` 同样列出真实内容，可继续进入 `/data/app`、`/data/system` 等
+- `/storage`、`/storage/emulated` 不再走卷枚举，直接列出真实内容
+  （`emulated`、`self` 等，不再标「虚」）
 - 其它普通读取被权限挡住的目录（`/system/priv-app` 等）自动回退到 root 列举
 
 实现用 `find -mindepth 1 -maxdepth 1 -exec stat -c '%F|%s|%Y|%n' {} +`：

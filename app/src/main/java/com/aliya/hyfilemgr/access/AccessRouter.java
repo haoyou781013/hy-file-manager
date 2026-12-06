@@ -49,8 +49,12 @@ public final class AccessRouter {
         }
         if (p.equals(PkgStrategy.APP_DIR)) return PkgStrategy.listAppDir(ctx);
         if (PkgStrategy.isPackageTop(p)) return PkgStrategy.listPackageTop(ctx, p);
-        if (p.equals(StorageStrategy.STORAGE_DIR)) return StorageStrategy.listVolumes(ctx);
-        if (p.equals(StorageStrategy.STORAGE_DIR + "/emulated")) return StorageStrategy.listEmulated(ctx);
+        if (p.equals(StorageStrategy.STORAGE_DIR) || p.equals(StorageStrategy.STORAGE_DIR + "/emulated")) {
+            List<FileEntry> rooted = RootDirLister.list(p);
+            if (rooted != null) return AccessResult.ok(rooted, "Root");
+            if (p.equals(StorageStrategy.STORAGE_DIR)) return StorageStrategy.listVolumes(ctx);
+            return StorageStrategy.listEmulated(ctx);
+        }
 
         // ── 默认真实策略：listFiles 成功 → 真实条目（含符号链接标记） ──
         //
