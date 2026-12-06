@@ -11951,7 +11951,8 @@ public class FileManagerModule extends HyVqModule {
             exitMultiMode();
             runTask(() -> {
                 int ok = 0;
-                // ⚠️ 收集每一项的失败原因。
+                final int[] rootDeleted = {0};
+                // ⚠️  收集每一项的失败原因。
                 // 旧实现全 catch(ignored)，最后只报「已移入回收站 7/10 项」——
                 // 用户知道 3 个失败了，但不知道是哪个、为什么（权限？占用？只读？），
                 // 完全无法补救。这是文件管理器最核心的操作，必须说清楚。
@@ -11968,6 +11969,22 @@ public class FileManagerModule extends HyVqModule {
                             }
                         } catch (Throwable t) {
                             failed.add(nm + "：" + msgOf(t));
+                        }
+                        continue;
+                    }
+                    // root 区域（/data、/system 等）：应用删不了，交给 root。
+                    // 回收站是应用私有目录，root 文件的恢复语义会乱，这里直接物理删除。
+                    if (com.aliya.hyfilemgr.priv.RootFs.isRootZone(e.path)
+                            && com.aliya.hyfilemgr.priv.RootFs.available()) {
+                        if (!com.aliya.hyfilemgr.priv.RootFs.exists(e.path)) {
+                            failed.add(nm + "：文件已不存在");
+                            continue;
+                        }
+                        if (com.aliya.hyfilemgr.priv.RootFs.delete(e.path)) {
+                            ok++;
+                            rootDeleted[0]++;
+                        } else {
+                            failed.add(nm + "：root 删除失败");
                         }
                         continue;
                     }
@@ -12009,6 +12026,9 @@ public class FileManagerModule extends HyVqModule {
                 final boolean fTrash = !inTrash;
                 final List<String> fFailed = failed;
                 handler.post(() -> {
+                    if (rootDeleted[0] > 0) {
+                        UiKit.toast(ctx, "root 目录已直接删除 " + rootDeleted[0] + " 项（不进回收站）");
+                    }
                     if (fFailed.isEmpty()) {
                         // 成功不弹 toast：删除是高频操作，底部闪一条只会打断浏览。
                         // 列表里条目立即消失本身就是反馈。

@@ -1,5 +1,6 @@
 package com.aliya.hyfilemgr.filemgr;
 
+import com.aliya.hyfilemgr.priv.RootFs;
 import com.aliya.hyfilemgr.access.PathAlias;
 
 import android.os.Handler;
@@ -166,7 +167,15 @@ public final class FileOps {
     public static void mkdirAsync(File parent, String name, Callback cb) {
         runAsync(() -> {
             try {
-                File dir = new File(alias(parent), sanitize(name));
+                String n = sanitize(name);
+                String full = new File(parent, n).getAbsolutePath();
+                // root 区域（/data、/system 等）应用无写权限，交给 root
+                if (RootFs.isRootZone(full) && RootFs.available()) {
+                    if (RootFs.exists(full)) return new Object[]{false, "已存在同名文件/文件夹"};
+                    if (!RootFs.mkdir(full)) return new Object[]{false, "创建失败（root 执行未成功）"};
+                    return new Object[]{true, "已创建文件夹：" + n};
+                }
+                File dir = new File(alias(parent), n);
                 if (dir.exists()) return new Object[]{false, "已存在同名文件/文件夹"};
                 if (!dir.mkdirs()) return new Object[]{false, "创建失败（无写入权限？）"};
                 return new Object[]{true, "已创建文件夹：" + dir.getName()};
@@ -182,6 +191,12 @@ public final class FileOps {
             try {
                 String n = sanitize(name);
                 if (n.isEmpty()) return new Object[]{false, "文件名不能为空"};
+                String full = new File(parent, n).getAbsolutePath();
+                if (RootFs.isRootZone(full) && RootFs.available()) {
+                    if (RootFs.exists(full)) return new Object[]{false, "已存在同名文件/文件夹"};
+                    if (!RootFs.createFile(full)) return new Object[]{false, "创建失败（root 执行未成功）"};
+                    return new Object[]{true, "已创建文件：" + n};
+                }
                 File f = new File(alias(parent), n);
                 if (f.exists()) return new Object[]{false, "已存在同名文件/文件夹"};
                 if (!f.createNewFile()) return new Object[]{false, "创建失败（无写入权限？）"};
@@ -198,6 +213,14 @@ public final class FileOps {
             try {
                 String n = sanitize(newName);
                 if (n.isEmpty()) return new Object[]{false, "名称不能为空"};
+                final String toPath = new File(src.getParentFile(), n).getAbsolutePath();
+                if (RootFs.isRootZone(src.getAbsolutePath()) && RootFs.available()) {
+                    if (RootFs.exists(toPath)) return new Object[]{false, "已存在同名文件/文件夹"};
+                    if (!RootFs.rename(src.getAbsolutePath(), toPath)) {
+                        return new Object[]{false, "重命名失败（root 执行未成功）"};
+                    }
+                    return new Object[]{true, "已重命名为：" + n};
+                }
                 final File s2 = alias(src);
                 File dest = new File(alias(src.getParentFile()), n);
                 if (dest.exists()) return new Object[]{false, "已存在同名文件/文件夹"};
