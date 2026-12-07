@@ -103,9 +103,24 @@ public final class FileOps {
         }, cb);
     }
 
+    /** 复制进度回调（在复制线程上调用，调用方自行切主线程） */
+    public interface CopyProgress {
+        /**
+         * @param name  当前文件/目录名
+         * @param done  当前文件已写字节
+         * @param total 当前文件总字节（未知为 -1）
+         */
+        void onProgress(String name, long done, long total);
+    }
+
     /** 同步复制（文件或目录递归；已在后台线程时使用，失败抛 IOException） */
     public static void copy(File src, File dest) throws IOException {
-        copyRecursive(alias(src), alias(dest));
+        copyRecursive(alias(src), alias(dest), null);
+    }
+
+    /** 带进度的同步复制 */
+    public static void copy(File src, File dest, CopyProgress progress) throws IOException {
+        copyRecursive(alias(src), alias(dest), progress);
     }
 
     /**
@@ -245,6 +260,10 @@ public final class FileOps {
 
     /** 递归复制（含目录结构与文件），目标已存在时覆盖 */
     private static void copyRecursive(File src, File dest) throws IOException {
+        copyRecursive(src, dest, null);
+    }
+
+    private static void copyRecursive(File src, File dest, CopyProgress progress) throws IOException {
         // 防自嵌套：把 /a 复制到 /a/b 会无限递归直到栈溢出/写满磁盘
         try {
             String ss = src.getCanonicalPath();
@@ -270,7 +289,7 @@ public final class FileOps {
                 throw new IOException("无法读取目录内容（可能无权限）：" + src);
             }
             for (File c : children) {
-                copyRecursive(c, new File(dest, c.getName()));
+                copyRecursive(c, new File(dest, c.getName()), progress);
             }
         } else {
             File parent = dest.getParentFile();
@@ -279,10 +298,25 @@ public final class FileOps {
             }
             try (InputStream in = new FileInputStream(src);
                  OutputStream out = new FileOutputStream(dest)) {
-                byte[] buf = new byte[64 * 1024];
+                final long total = src.length();
+                // 大文件用 1MB 缓冲：老机器 UFS 上 64KB 的循环开销会吃掉一截吞吐；
+                // 小文件保持 256KB，避免为几 KB 的文件分配 1MB 堆
+                final int bufSize = total >= 256L * 1024 * 1024 ? 1024 * 1024 : 256 * 1024;
+                byte[] buf = new byte[bufSize];
+                long done = 0;
+                long lastReport = 0;
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     out.write(buf, 0, n);
+                    done += n;
+                    if (progress != null) {
+                        long now = System.currentTimeMillis();
+                        // 每 100ms 汇报一次：太频繁会把主线程刷成一条不停重排的文本
+                        if (now - lastReport >= 100 || done >= total) {
+                            lastReport = now;
+                            progress.onProgress(src.getName(), done, total);
+                        }
+                    }
                 }
             }
         }

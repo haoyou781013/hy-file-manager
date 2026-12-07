@@ -3493,6 +3493,41 @@ public class FileManagerModule extends HyVqModule {
         return FileNames.nameExists(dest, name, existing);
     }
 
+    /** 粘贴进度节流时间戳（任务线程写，主线程只读展示） */
+    private long pasteLastPost;
+    private long pasteLastBytes;
+    private long pasteLastTime;
+
+    /**
+     * 粘贴进度：更新底部剪贴板条的文案（任务线程调用）。
+     *
+     * <p>节流 120ms：FileOps 每 100ms 回一次，这里再挡一道，
+     * 避免主线程被高频 setText 拖住。完成后由 updateClipBar() 还原。</p>
+     */
+    private void postPasteProgress(int itemNo, int totalItems,
+                                   String name, long done, long total) {
+        long now = System.currentTimeMillis();
+        if (now - pasteLastPost < 120 && done < total) return;
+        pasteLastPost = now;
+
+        String speed = "";
+        if (pasteLastTime > 0 && now > pasteLastTime && done > pasteLastBytes) {
+            double mbps = (done - pasteLastBytes) / 1048576.0 * 1000.0 / (now - pasteLastTime);
+            speed = String.format(java.util.Locale.US, " · %.1f MB/s", mbps);
+        }
+        pasteLastBytes = done;
+        pasteLastTime = now;
+
+        int pct = total > 0 ? (int) (done * 100 / total) : -1;
+        String text = "复制中 " + itemNo + "/" + totalItems
+                + (pct >= 0 ? " · " + pct + "%" : "") + speed;
+        handler.post(() -> {
+            if (detached || clipBar == null || clipInfo == null) return;
+            clipBar.setVisibility(View.VISIBLE);
+            clipInfo.setText(text);
+        });
+    }
+
     private void updateClipBar() {
         if (clipInfo == null || clipBar == null) return;
         boolean has = !clipboard.isEmpty();
@@ -3980,7 +4015,11 @@ public class FileManagerModule extends HyVqModule {
                     com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("pasteClipboard", t);
                 }
             }
+            final int totalItems = items.size();
+            int itemNo = 0;
             for (String p : items) {
+                itemNo++;
+                final int curItem = itemNo;
                 try {
                     // ⭐7 防自嵌套（参考 MiCode canMove）：剪切时源不能是目标的祖先/自身
                     //（目录移入自己子目录 → 无限递归；文件移到自己父目录 → 原地粘贴）
@@ -4023,13 +4062,16 @@ public class FileManagerModule extends HyVqModule {
                         File f = new File(p);
                         if (f.exists()) {
                             File destFile = new File(dest, uniqueName(dest, f.getName(), null));
+                            FileOps.CopyProgress cp =
+                                    (nm, done, total) -> postPasteProgress(
+                                            curItem, totalItems, nm, done, total);
                             if (cut) {
                                 if (!f.renameTo(destFile)) {
-                                    FileOps.copy(f, destFile);
+                                    FileOps.copy(f, destFile, cp);
                                     deleteTree(f);
                                 }
                             } else {
-                                FileOps.copy(f, destFile);
+                                FileOps.copy(f, destFile, cp);
                             }
                             ok++;
                         }
