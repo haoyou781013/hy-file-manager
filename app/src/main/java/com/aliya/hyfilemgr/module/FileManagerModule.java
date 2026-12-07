@@ -3166,12 +3166,16 @@ public class FileManagerModule extends HyVqModule {
                 // 仍走原来的同步路径（finishReload）。原因是那些步骤依赖
                 // p.entries 的最终状态，且都很快；拆开反而更难保证一致。
                 final String pathToLoad = p.path;
+                final int modeToSort = sortMode;
                 final int seq = ++p.loadSeq;
                 new Thread(() -> {
                     AccessResult loaded;
                     DirSnapshot snapshot = null;
                     try {
                         loaded = AccessRouter.list(ctx, pathToLoad);
+                        // 排序放后台：主线程的 finishReload 里再排一次已序列表，
+                        // TimSort 接近 O(n)，但大目录不再卡首帧
+                        if (loaded != null) sortList(loaded.entries, modeToSort);
                         // 顺手把子项数算出来存进快照，省掉下游第二次 listFiles。
                         // 旧实现在缓存未命中时会 listFiles 两次（一次在
                         // AccessRouter.list 里，一次只为数 kids.length）。
@@ -3382,10 +3386,24 @@ public class FileManagerModule extends HyVqModule {
 
     /** 排序：文件夹优先，再按名称/大小/时间（名称走自然排序，file2 < file10） */
     private void sortEntries(Pane p) {
+        sortList(p.entries, sortMode);
+    }
+
+    /**
+     * 就地排序（可在任意线程调用）。
+     *
+     * <p>抽出来是为了在目录枚举的后台线程里先排好：1 万项目录的排序
+     * 约 100~300ms，放在主线程的 finishReload 里会直接掉帧。</p>
+     *
+     * <p>finishReload 里仍保留一次调用 —— 此时列表已有序，TimSort 接近 O(n)，
+     * 代价可忽略，但能兜住「其它路径直接塞入未排序数据」的情况。</p>
+     */
+    private static void sortList(List<FileEntry> list, int mode) {
+        if (list == null || list.size() < 2) return;
         Comparator<FileEntry> cmp;
-        if (sortMode == SORT_TIME) {
+        if (mode == SORT_TIME) {
             cmp = (a, b) -> Long.compare(b.lastModified, a.lastModified);
-        } else if (sortMode == SORT_SIZE) {
+        } else if (mode == SORT_SIZE) {
             cmp = (a, b) -> Long.compare(b.length, a.length);
         } else {
             // 用 lowerName() 缓存：每个名字只小写一次，比较时零分配。
@@ -3393,7 +3411,7 @@ public class FileManagerModule extends HyVqModule {
             // n log n 次比较 → 2·n·log₂n 次字符串分配（1 万文件约 26 万个）。
             cmp = (a, b) -> naturalCompareLower(a.lowerName(), b.lowerName());
         }
-        Collections.sort(p.entries, (a, b) -> {
+        Collections.sort(list, (a, b) -> {
             // ".."返回上级条目永远置顶（不参与排序）
             if (a.parent) return -1;
             if (b.parent) return 1;
