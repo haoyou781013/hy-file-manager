@@ -713,11 +713,14 @@ public class FileManagerModule extends HyVqModule {
         int[] pendingScrollRestore;
 
         /**
-         * 本次导航方向：true = 进入/前进，false = 返回/退出。
+         * 上一次播放过渡动画时的路径。
          *
-         * <p>过渡动画按它决定方向：进入时内容从左往右推进，退出时从右往左。</p>
+         * <p>方向不再靠各入口手动打标记（容易漏、容易错），而是比较
+         * 「新路径比旧路径深还是浅」：变深 = 进入（从左往右推进），
+         * 变浅 = 返回（从右往左推进）。点「..」、按返回键、退出压缩包
+         * 都会自动落到「变浅」一侧。</p>
          */
-        boolean navForward = true;
+        String lastAnimPath;
 
         Pane(String path) {
             this.path = path;
@@ -2700,7 +2703,6 @@ public class FileManagerModule extends HyVqModule {
             p.zipReturnStack.clear();
         }
         p.path = newPath;
-        p.navForward = true;          // 进入子目录：内容从左往右推进
         // 翻目录不用 stagger（那是给「新表面」的），改用行级错峰过渡
         p.staggerPending = false;
         p.dirFadePending = true;
@@ -2716,7 +2718,6 @@ public class FileManagerModule extends HyVqModule {
         }
         pushHistory(p.fwdStack, p.path);
         p.path = p.backStack.pop();
-        p.navForward = false;         // 后退：内容从右往左
         p.staggerPending = false;
         p.dirFadePending = true;
         reload(p);
@@ -2731,7 +2732,6 @@ public class FileManagerModule extends HyVqModule {
         }
         pushHistory(p.backStack, p.path);
         p.path = p.fwdStack.pop();
-        p.navForward = true;          // 前进：与进入同一方向
         p.staggerPending = false;
         p.dirFadePending = true;
         reload(p);
@@ -2866,7 +2866,6 @@ public class FileManagerModule extends HyVqModule {
         File f = AccessRouter.fileOf(e);
         if (f.isDirectory()) {
             p.path = e.path;
-            p.navForward = true;
             reload(p);
         } else if (f.exists()) {
             // 文本/代码文件 → 内置编辑器；其余外部打开
@@ -2904,7 +2903,6 @@ public class FileManagerModule extends HyVqModule {
                 return;
             }
             active.path = up;
-            active.navForward = false;
             reload(active);
             return;
         }
@@ -2914,7 +2912,6 @@ public class FileManagerModule extends HyVqModule {
             return;
         }
         active.path = parent;
-        active.navForward = false;
         reload(active);
     }
 
@@ -3023,7 +3020,6 @@ public class FileManagerModule extends HyVqModule {
                     int cut = trimmed.lastIndexOf('/');
                     String up = cut < 0 ? "" : trimmed.substring(0, cut + 1);
                     active.path = ArchivePaths.PREFIX_ZIP + parts[0] + "/" + up;
-                    active.navForward = false;      // 包内向上：按退出方向
                     reload(active);
                     return true;
                 }
@@ -3049,7 +3045,6 @@ public class FileManagerModule extends HyVqModule {
                     }
                     active.fwdStack.clear();
                     active.path = back;
-                    active.navForward = false;   // 退出压缩包：从右往左
                     reload(active);
                     return true;
                 }
@@ -3059,7 +3054,6 @@ public class FileManagerModule extends HyVqModule {
                 active.path = dir == null
                         ? Environment.getExternalStorageDirectory().getAbsolutePath()
                         : dir;
-                active.navForward = false;
                 reload(active);
                 return true;
             }
@@ -3319,13 +3313,16 @@ public class FileManagerModule extends HyVqModule {
         // ── 绑定数据 + 位置恢复 + 过渡动画 ──
         //
         // 结构说明（改这里前先读完）：
-        // ① 切换目录时先播「旧行依次左滑淡出」，动画结束再 setData 绑新数据、
-        //    播「新行从右依次滑入」—— 顺序反了会看到旧数据闪一下再滑走。
+        // ① 切换目录时先播「旧行依次退场」，动画结束再 setData 绑新数据、
+        //    播「新行依次滑入」—— 顺序反了会看到旧数据闪一下再滑走。
+        //    方向由路径深度决定：变深 = 进入（左→右），变浅 = 返回（右→左）。
         // ② 绑定必须在动画回调里做，且要校验 loadSeq：用户连续点目录时，
         //    旧回调不能把旧数据盖回去。
         final boolean animateDir = dirChanged && animScale > 0f
                 && p.list != null && p.list.getChildCount() > 0;
-        final boolean forward = p.navForward;
+        // 方向：新路径比上次深 = 进入（左→右），变浅 = 返回（右→左）
+        final boolean forward = p.lastAnimPath == null
+                || pathDepth(p.path) >= pathDepth(p.lastAnimPath);
         final int bindSeq = p.loadSeq;
         Runnable bind = () -> {
             if (bindSeq != p.loadSeq) return;   // 期间又切了目录，丢弃这次绑定
@@ -3354,6 +3351,7 @@ public class FileManagerModule extends HyVqModule {
                 playStaggerAnimation(p.list);
             }
             if (animateDir) playStaggerIn(p.list, forward);
+            p.lastAnimPath = p.path;
         };
         if (animateDir) {
             playStaggerOut(p, forward, bind);
@@ -3454,6 +3452,16 @@ public class FileManagerModule extends HyVqModule {
     private static final int ANIM_DIR_ITEM_OUT = 110;
     /** 新行入场时长 */
     private static final int ANIM_DIR_ITEM_IN = 130;
+
+    /** 路径深度：按 '/' 段数计算，用于推断导航方向 */
+    private static int pathDepth(String path) {
+        if (path == null) return 0;
+        int n = 0;
+        for (int i = 0; i < path.length(); i++) {
+            if (path.charAt(i) == '/') n++;
+        }
+        return n;
+    }
 
     private void playStaggerOut(final Pane p, final boolean forward, final Runnable then) {
         if (p == null || p.list == null || then == null) { if (then != null) then.run(); return; }
