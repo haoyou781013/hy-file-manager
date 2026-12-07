@@ -3326,6 +3326,13 @@ public class FileManagerModule extends HyVqModule {
         final int bindSeq = p.loadSeq;
         Runnable bind = () -> {
             if (bindSeq != p.loadSeq) return;   // 期间又切了目录，丢弃这次绑定
+            if (animateDir) {
+                // 让新绑定的行在 bind 时就带起点偏移：否则新数据会先在最终位置
+                // 闪一帧，下一帧才被移回起点 —— 用户看到的就是「中间闪一下」
+                int w = p.list != null && p.list.getWidth() > 0
+                        ? p.list.getWidth() : dp(360);
+                p.adapter.beginEnterAnimation(forward ? w * 0.25f : -w * 0.25f);
+            }
             p.adapter.setData(p.entries);
             if (p.pendingScrollRestore != null) {
                 // 从压缩包退出：回到进入时的滚动位置（与路径成对记录，见 zipReturnScroll）
@@ -3350,7 +3357,7 @@ public class FileManagerModule extends HyVqModule {
                 p.staggerPending = false;
                 playStaggerAnimation(p.list);
             }
-            if (animateDir) playStaggerIn(p.list, forward);
+            if (animateDir) playStaggerIn(p.list, forward, p.adapter);
             p.lastAnimPath = p.path;
         };
         if (animateDir) {
@@ -3481,15 +3488,14 @@ public class FileManagerModule extends HyVqModule {
             c.animate().translationX(outX).alpha(0f)
                     .setDuration(ANIM_DIR_ITEM_OUT).setStartDelay(delay).start();
         }
-        // 动画结束时把还在屏上的行复位，防止被打断的动画留下偏移
+        // 结束时只取消动画，**不要**把旧行复位：
+        // 复位会让旧列表在数据交换前完整地闪回一帧（用户看到的三段动画中间那段）。
+        // 残留的偏移/透明由随后的 setData + 适配器绑定统一处理。
         rv.postDelayed(() -> {
             try {
                 for (int i = 0; i < rv.getChildCount(); i++) {
                     android.view.View c = rv.getChildAt(i);
-                    if (c == null) continue;
-                    c.animate().cancel();
-                    c.setTranslationX(0f);
-                    c.setAlpha(1f);
+                    if (c != null) c.animate().cancel();
                 }
             } catch (Throwable ignored) {
             }
@@ -3503,19 +3509,21 @@ public class FileManagerModule extends HyVqModule {
      * @param forward true = 进入目录（新行从右滑入，向左归位）；
      *                false = 退出目录（新行从左滑入，向右归位）
      */
-    private void playStaggerIn(final RecyclerView rv, final boolean forward) {
-        if (rv == null || animScale <= 0f) return;
+    private void playStaggerIn(final RecyclerView rv, final boolean forward,
+                               final com.aliya.hyfilemgr.filemgr.FileListAdapter adapter) {
+        if (rv == null) return;
+        if (animScale <= 0f) {
+            if (adapter != null) adapter.endEnterAnimation();
+            return;
+        }
         rv.post(() -> {
             try {
                 int n = Math.min(rv.getChildCount(), 12);
-                int w = rv.getWidth();
-                if (w <= 0) return;
-                final float inX = forward ? w * 0.25f : -w * 0.25f;
                 for (int i = 0; i < n; i++) {
                     android.view.View c = rv.getChildAt(i);
                     if (c == null) continue;
-                    c.setTranslationX(inX);
-                    c.setAlpha(0f);
+                    // 起点偏移已在 bind 时设好（见 FileListAdapter.beginEnterAnimation），
+                    // 这里只负责跑动画；未被改动的行仍保留退场时的状态，同样从那里回来
                     c.animate().translationX(0f).alpha(1f)
                             .setDuration(ANIM_DIR_ITEM_IN)
                             .setStartDelay(i * ANIM_DIR_STEP)
@@ -3525,7 +3533,7 @@ public class FileManagerModule extends HyVqModule {
                             })
                             .start();
                 }
-                // 超出动画范围的行（长列表下面那部分）保持原位，不参与动画
+                // 超出动画范围的行（长列表下面那部分）直接归位，不参与动画
                 for (int i = n; i < rv.getChildCount(); i++) {
                     android.view.View c = rv.getChildAt(i);
                     if (c == null) continue;
@@ -3537,6 +3545,10 @@ public class FileManagerModule extends HyVqModule {
                 com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("playStaggerIn", t);
             }
         });
+        // 动画铺完后关闭「带偏移绑定」，之后的普通刷新恢复正常
+        rv.postDelayed(() -> {
+            if (adapter != null) adapter.endEnterAnimation();
+        }, (long) Math.min(12, rv.getChildCount()) * ANIM_DIR_STEP + ANIM_DIR_ITEM_IN + 30);
     }
 
     /** 把列表滚回记录的滚动位置（首项 + 偏移），下一帧再确认一次 */
