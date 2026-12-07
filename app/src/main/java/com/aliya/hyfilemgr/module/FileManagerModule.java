@@ -760,6 +760,9 @@ public class FileManagerModule extends HyVqModule {
     /** 曾经授权成功过的标记：决定启动时是"静默探测"还是"什么都不做"（避免每次冷启动弹授权窗） */
     private static final String PREF_ROOT_EVER = "root_ever_granted";
     private LinearLayout clipBar, opBar;
+    /** 双栏容器 / 右窗格 / 分隔线：窄窗口折叠时要用 */
+    private View contentRow, rightPaneView, paneDivider;
+    private int lastContentWidth = -1;
     private TextView clipInfo;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -1730,6 +1733,7 @@ public class FileManagerModule extends HyVqModule {
         content.setOrientation(LinearLayout.HORIZONTAL);
         content.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        contentRow = content;
 
         content.addView(buildPane(paneL), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, 1f));
@@ -1737,9 +1741,28 @@ public class FileManagerModule extends HyVqModule {
         View divider = new View(ctx);
         divider.setBackgroundColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant));
         content.addView(divider, new LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT));
+        paneDivider = divider;
 
-        content.addView(buildPane(paneR), new LinearLayout.LayoutParams(0,
+        View right = buildPane(paneR);
+        content.addView(right, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        rightPaneView = right;
+
+        // 极端窄窗口（分屏半屏、折叠屏外屏）两栏各剩不到 160dp，文字全被截断。
+        // 此时折叠成单栏；常态手机/平板仍是双栏（这是 MT 式文件管理的核心交互）。
+        content.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int w = r - l;
+            if (w <= 0 || w == lastContentWidth) return;
+            lastContentWidth = w;
+            boolean compact = w < dp(320);
+            if (rightPaneView != null) {
+                rightPaneView.setVisibility(compact ? View.GONE : View.VISIBLE);
+            }
+            if (paneDivider != null) {
+                paneDivider.setVisibility(compact ? View.GONE : View.VISIBLE);
+            }
+            if (compact && active == paneR) setActive(paneL);
+        });
         return content;
     }
 
