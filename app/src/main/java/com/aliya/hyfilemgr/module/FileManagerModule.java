@@ -712,6 +712,13 @@ public class FileManagerModule extends HyVqModule {
         /** 下一次 finishReload 要恢复的滚动位置；null 表示按「回顶部」处理 */
         int[] pendingScrollRestore;
 
+        /**
+         * 本次导航方向：true = 进入/前进，false = 返回/退出。
+         *
+         * <p>过渡动画按它决定方向：进入时内容从左往右推进，退出时从右往左。</p>
+         */
+        boolean navForward = true;
+
         Pane(String path) {
             this.path = path;
         }
@@ -2693,7 +2700,8 @@ public class FileManagerModule extends HyVqModule {
             p.zipReturnStack.clear();
         }
         p.path = newPath;
-        // 翻目录不用 stagger（那是给「新表面」的），改用整体交叉淡化
+        p.navForward = true;          // 进入子目录：内容从左往右推进
+        // 翻目录不用 stagger（那是给「新表面」的），改用行级错峰过渡
         p.staggerPending = false;
         p.dirFadePending = true;
         reload(p);
@@ -2708,6 +2716,7 @@ public class FileManagerModule extends HyVqModule {
         }
         pushHistory(p.fwdStack, p.path);
         p.path = p.backStack.pop();
+        p.navForward = false;         // 后退：内容从右往左
         p.staggerPending = false;
         p.dirFadePending = true;
         reload(p);
@@ -2722,6 +2731,7 @@ public class FileManagerModule extends HyVqModule {
         }
         pushHistory(p.backStack, p.path);
         p.path = p.fwdStack.pop();
+        p.navForward = true;          // 前进：与进入同一方向
         p.staggerPending = false;
         p.dirFadePending = true;
         reload(p);
@@ -2856,6 +2866,7 @@ public class FileManagerModule extends HyVqModule {
         File f = AccessRouter.fileOf(e);
         if (f.isDirectory()) {
             p.path = e.path;
+            p.navForward = true;
             reload(p);
         } else if (f.exists()) {
             // 文本/代码文件 → 内置编辑器；其余外部打开
@@ -2893,6 +2904,7 @@ public class FileManagerModule extends HyVqModule {
                 return;
             }
             active.path = up;
+            active.navForward = false;
             reload(active);
             return;
         }
@@ -2902,6 +2914,7 @@ public class FileManagerModule extends HyVqModule {
             return;
         }
         active.path = parent;
+        active.navForward = false;
         reload(active);
     }
 
@@ -3010,6 +3023,7 @@ public class FileManagerModule extends HyVqModule {
                     int cut = trimmed.lastIndexOf('/');
                     String up = cut < 0 ? "" : trimmed.substring(0, cut + 1);
                     active.path = ArchivePaths.PREFIX_ZIP + parts[0] + "/" + up;
+                    active.navForward = false;      // 包内向上：按退出方向
                     reload(active);
                     return true;
                 }
@@ -3035,6 +3049,7 @@ public class FileManagerModule extends HyVqModule {
                     }
                     active.fwdStack.clear();
                     active.path = back;
+                    active.navForward = false;   // 退出压缩包：从右往左
                     reload(active);
                     return true;
                 }
@@ -3044,6 +3059,7 @@ public class FileManagerModule extends HyVqModule {
                 active.path = dir == null
                         ? Environment.getExternalStorageDirectory().getAbsolutePath()
                         : dir;
+                active.navForward = false;
                 reload(active);
                 return true;
             }
@@ -3309,6 +3325,7 @@ public class FileManagerModule extends HyVqModule {
         //    旧回调不能把旧数据盖回去。
         final boolean animateDir = dirChanged && animScale > 0f
                 && p.list != null && p.list.getChildCount() > 0;
+        final boolean forward = p.navForward;
         final int bindSeq = p.loadSeq;
         Runnable bind = () -> {
             if (bindSeq != p.loadSeq) return;   // 期间又切了目录，丢弃这次绑定
@@ -3336,10 +3353,10 @@ public class FileManagerModule extends HyVqModule {
                 p.staggerPending = false;
                 playStaggerAnimation(p.list);
             }
-            if (animateDir) playStaggerIn(p.list);
+            if (animateDir) playStaggerIn(p.list, forward);
         };
         if (animateDir) {
-            playStaggerOut(p, bind);
+            playStaggerOut(p, forward, bind);
         } else {
             bind.run();
         }
@@ -3431,39 +3448,56 @@ public class FileManagerModule extends HyVqModule {
      * <p>只动屏幕上可见的子项（最多 12 个），最多等待 12×18ms+140ms ≈ 360ms；
      * 行数是固定的可见行数，不是目录大小，大目录也不会变慢。</p>
      */
-    private void playStaggerOut(final Pane p, final Runnable then) {
+    /** 切目录过渡：每行错峰步长（ms）—— 12 行约 110ms 铺完，比冷启动入场更快 */
+    private static final long ANIM_DIR_STEP = 10L;
+    /** 旧行退场时长 */
+    private static final int ANIM_DIR_ITEM_OUT = 110;
+    /** 新行入场时长 */
+    private static final int ANIM_DIR_ITEM_IN = 130;
+
+    private void playStaggerOut(final Pane p, final boolean forward, final Runnable then) {
         if (p == null || p.list == null || then == null) { if (then != null) then.run(); return; }
         final RecyclerView rv = p.list;
         final int n = Math.min(rv.getChildCount(), 12);
         final int w = rv.getWidth();
         if (n == 0 || w <= 0) { then.run(); return; }
+        // 进入目录：旧行向右退场（内容整体从左往右推进）
+        // 退出目录：旧行向左退场（内容整体从右往左推进）
+        final float outX = forward ? w * 0.35f : -w * 0.35f;
         long total = 0;
         for (int i = 0; i < n; i++) {
             android.view.View c = rv.getChildAt(i);
             if (c == null) continue;
-            long delay = i * 18L;
+            long delay = i * ANIM_DIR_STEP;
             total = Math.max(total, delay);
-            c.animate().translationX(-w * 0.35f).alpha(0f)
-                    .setDuration(140).setStartDelay(delay).start();
+            c.animate().translationX(outX).alpha(0f)
+                    .setDuration(ANIM_DIR_ITEM_OUT).setStartDelay(delay).start();
         }
-        rv.postDelayed(then, total + 150);
+        rv.postDelayed(then, total + ANIM_DIR_ITEM_OUT + 10);
     }
 
-    /** 切目录过渡 · 第二段：新行从右侧依次滑入 */
-    private void playStaggerIn(final RecyclerView rv) {
+    /**
+     * 切目录过渡 · 第二段：新行依次滑入。
+     *
+     * @param forward true = 进入目录（新行从左滑入，向右归位）；
+     *                false = 退出目录（新行从右滑入，向左归位）
+     */
+    private void playStaggerIn(final RecyclerView rv, final boolean forward) {
         if (rv == null || animScale <= 0f) return;
         rv.post(() -> {
             try {
                 int n = Math.min(rv.getChildCount(), 12);
                 int w = rv.getWidth();
                 if (w <= 0) return;
+                final float inX = forward ? -w * 0.25f : w * 0.25f;
                 for (int i = 0; i < n; i++) {
                     android.view.View c = rv.getChildAt(i);
                     if (c == null) continue;
-                    c.setTranslationX(w * 0.25f);
+                    c.setTranslationX(inX);
                     c.setAlpha(0f);
                     c.animate().translationX(0f).alpha(1f)
-                            .setDuration(160).setStartDelay(i * 18L).start();
+                            .setDuration(ANIM_DIR_ITEM_IN)
+                            .setStartDelay(i * ANIM_DIR_STEP).start();
                 }
             } catch (Throwable t) {
                 com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("playStaggerIn", t);
