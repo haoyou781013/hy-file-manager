@@ -722,6 +722,9 @@ public class FileManagerModule extends HyVqModule {
          */
         String lastAnimPath;
 
+        /** 目录切换过渡动画：由 RecyclerView 驱动（见 SlideItemAnimator） */
+        com.aliya.hyfilemgr.filemgr.SlideItemAnimator itemAnimator;
+
         Pane(String path) {
             this.path = path;
         }
@@ -1792,9 +1795,9 @@ public class FileManagerModule extends HyVqModule {
     /** 构建单窗格：独立 RecyclerView + 适配器 + 滚动监听（滚动即激活本窗格，对齐 MT） */
     private View buildPane(final Pane p) {
         RecyclerView rv = new RecyclerView(ctx);
-        // 目录切换动画照 TwinFile 做法：不动行，只滑整个列表容器。
-        // 关掉 item 动画，避免两套动画打架。
-        rv.setItemAnimator(null);
+        // 目录切换的过渡动画：交给 ItemAnimator 由框架驱动（回收/打断/复位都由它保证）
+        p.itemAnimator = new com.aliya.hyfilemgr.filemgr.SlideItemAnimator();
+        rv.setItemAnimator(p.itemAnimator);
         if (gridMode) {
             rv.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(ctx, 3));
         } else {
@@ -3323,26 +3326,22 @@ public class FileManagerModule extends HyVqModule {
         // 方向：新路径比上次深 = 进入（新行从右滑入），变浅 = 返回（从左滑入）。
         final boolean forward = p.lastAnimPath == null
                 || pathDepth(p.path) >= pathDepth(p.lastAnimPath);
-        // ⚠ 位置必须在「换数据之前」定好。
-        //
-        // RecyclerView 一旦滚动就会取消正在进行的 ItemAnimator 动画 ——
-        // 之前是 setData 之后再 resetListToTop，结果入场动画被 scrollToPosition
-        // 掐断：旧行淡出、新行直接定格，用户看到的就是「空一段时间、没有移动」。
-        // 现在先定位再换数据，动画不会被滚动打断。
+        if (p.itemAnimator != null) {
+            p.itemAnimator.setDirection(forward ? 1f : -1f);
+        }
+        p.adapter.setData(p.entries);
         if (p.pendingScrollRestore != null) {
             // 从压缩包退出：回到进入时的滚动位置（与路径成对记录，见 zipReturnScroll）
             int[] sc = p.pendingScrollRestore;
             p.pendingScrollRestore = null;
-            restoreScrollNow(p, sc);
+            restoreScroll(p, sc);
         } else if (dirChanged) {
             // ⭐ 切换目录必须从顶部开始（用户明确要求）。
-            pinTop(p);
+            //
+            // 为什么要显式做：RecyclerView 在数据变更后会保留原来的
+            // LinearLayoutManager 锚点，于是从第 N 行进去仍然停在第 N 行。
+            resetListToTop(p);
         }
-        // ⚠ 起点必须在换数据之前设好：否则新内容会先按最终位置画一帧，
-        // 下一帧才被挪到起点，看起来就是闪一下。
-        final boolean slide = dirChanged && animScale > 0f && p.list != null;
-        if (slide) preparePaneSlide(p, forward);
-        p.adapter.setData(p.entries);
         // SAF/虚拟层查询失败时提示真实错误（不再静默空列表）
         if (p.entries.isEmpty() && p.lastResult.error != null
                 && !p.lastResult.error.isEmpty()) {
@@ -3353,8 +3352,6 @@ public class FileManagerModule extends HyVqModule {
             p.staggerPending = false;
             playStaggerAnimation(p.list);
         }
-        // 目录切换：整个列表容器做一次小幅滑动 + 淡入（照 TwinFile 实现）
-        if (slide) runPaneSlide(p);
         p.lastAnimPath = p.path;
         if (p == active && pathText != null) {
             pathText.setText(displayPath(p.path));
@@ -3408,94 +3405,6 @@ public class FileManagerModule extends HyVqModule {
      * ① {@code scrollToPosition(0)} 重置 LayoutManager 的锛点；
      * ② {@code post()} 到下一帧再确一次（布局完成后可能被锛点拉回）。</p>
      */
-    /**
-     * 目录切换动画：整个列表容器小幅滑动 + 淡入。
-     *
-     * <p>照 TwinFile（copylee711/twinfile，PaneView.kt）的实现：
-     * 沿导航方向只走 18% 屏宽，alpha 从 0.25 到 1，240ms，
-     * FastOutSlowIn 曲线 cubic-bezier(0.4, 0, 0.2, 1)。</p>
-     *
-     * <p><b>为什么不动列表项</b>：逐行动画在 RecyclerView 上受回收复用影响，
-     * 被打断就残留偏移（前面几版踩过的坑）。整体滑动只碰容器这一个 View，
-     * 没有复用问题，观感也更安静。</p>
-     */
-    private void preparePaneSlide(final Pane p, final boolean forward) {
-        final RecyclerView rv = p.list;
-        rv.animate().cancel();
-        final int w = rv.getWidth() > 0 ? rv.getWidth() : dp(360);
-        // 只做位移，不做透明度和缩放：
-        //   · 缩放 → 位图拉伸后回 1 会「突然变清晰」
-        //   · 透明度 → 内容在动画期间一直半透明，结束时才「实」起来，
-        //     观感同样是「结束才刷新」
-        // 位移由 ViewPager 式的手感承担，最干净。
-        rv.setTranslationX((forward ? 1f : -1f) * w * 0.12f);
-        rv.setAlpha(1f);
-    }
-
-    private void runPaneSlide(final Pane p) {
-        final RecyclerView rv = p.list;
-        // ⚠ 必须等 RecyclerView 真正完成这次布局再起动画。
-        //
-        // setData 只把列表标脏，新行要等 traversal 阶段（layout/draw）才上屏；
-        // post() 的 Runnable 排在 Handler 队列里，经常先于 traversal 执行 ——
-        // 于是动画前几帧滑的仍是旧内容，布局完成时新行才出现，
-        // 观感就是「动画结束才刷新、像闪一下」（用户两次反馈同一现象）。
-        //
-        // 用 OnGlobalLayoutListener 精确等到布局结束；再加一个延迟兜底，
-        // 防止「数据没变化、不触发布局」时动画永远不启动。
-        final boolean[] started = {false};
-        final Runnable startAnim = () -> {
-            if (started[0]) return;
-            started[0] = true;
-            rv.animate()
-                    .translationX(0f)
-                    .setDuration(180)
-                    .setInterpolator(new android.view.animation.PathInterpolator(
-                            0.4f, 0f, 0.2f, 1f))
-                    .withEndAction(() -> rv.setTranslationX(0f))
-                    .start();
-        };
-        final android.view.ViewTreeObserver vto = rv.getViewTreeObserver();
-        vto.addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
-            @Override public void onGlobalLayout() {
-                android.view.ViewTreeObserver v = rv.getViewTreeObserver();
-                if (v.isAlive()) v.removeOnGlobalLayoutListener(this);
-                startAnim.run();
-            }
-        });
-        rv.postDelayed(startAnim, 150);
-    }
-
-    /** 换数据前把锚点钉在顶部（同步，不触发滚动动画，不会取消 ItemAnimator） */
-    private void pinTop(final Pane p) {
-        try {
-            if (p == null || p.list == null) return;
-            RecyclerView.LayoutManager lm = p.list.getLayoutManager();
-            if (lm instanceof androidx.recyclerview.widget.LinearLayoutManager) {
-                ((androidx.recyclerview.widget.LinearLayoutManager) lm)
-                        .scrollToPositionWithOffset(0, 0);
-            } else if (lm != null) {
-                lm.scrollToPosition(0);
-            }
-        } catch (Throwable t) {
-            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("pinTop", t);
-        }
-    }
-
-    /** 同 restoreScroll，但在换数据前同步执行 */
-    private void restoreScrollNow(final Pane p, final int[] sc) {
-        try {
-            if (p == null || p.list == null || sc == null) return;
-            RecyclerView.LayoutManager lm = p.list.getLayoutManager();
-            if (lm instanceof androidx.recyclerview.widget.LinearLayoutManager) {
-                ((androidx.recyclerview.widget.LinearLayoutManager) lm)
-                        .scrollToPositionWithOffset(sc[0], sc[1]);
-            }
-        } catch (Throwable t) {
-            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("restoreScrollNow", t);
-        }
-    }
-
     private void resetListToTop(final Pane p) {
         if (p == null || p.list == null) return;
         try {
