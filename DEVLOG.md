@@ -112,6 +112,19 @@ root 区域（`/data`、`/system`、`/vendor` 等）应用进程没有写权限�
 ⚠ 代码里 `zipReturnScroll` 字段上有醒目注释：新增进包入口必须同时 push
 滚动快照，否则路径与位置会错位。
 
+### 改进：目录过渡动画换成 RecyclerView ItemAnimator（观感版）
+
+前面的行级动画是手写遍历子 View，架构上有硬伤（复用残留 → 三段动画、错位）。
+现改为自定义 `SlideItemAnimator`（参考 wasabeef/recyclerview-animators）：
+由 RecyclerView 在数据变更时驱动 add/remove，回收与打断由框架复位。
+
+观感参数（Material Motion）：
+
+- 位移只走 30% / 22% 屏宽，不整屏滑，避免笨重
+- 入场用减速曲线 cubic-bezier(0, 0, 0.2, 1)，退场用加速曲线 (0.4, 0, 1, 1)
+- 新行附带 alpha 0.35→1、scale 0.98→1，拉开层次
+- 每行错峰 18ms（最多 10 行），新行在旧行退场 30% 时开始，两段重叠
+
 ### 改进：切换目录的过渡改为列表行依次滑入滑出
 
 原来整页交叉淡化。现在：

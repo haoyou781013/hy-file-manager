@@ -25,10 +25,29 @@ import java.util.List;
  */
 public final class SlideItemAnimator extends SimpleItemAnimator {
 
-    private static final long ADD_MS = 150L;
-    private static final long REMOVE_MS = 130L;
-    private static final long STEP_MS = 12L;
-    private static final int MAX_STAGGER = 12;
+    // ── 观感参数 ──
+    // 位移只走 30% 屏宽：整屏宽度滑入显得笨重，一小段位移 + 淡入更轻快
+    private static final float ADD_DISTANCE_RATIO = 0.30f;
+    private static final float REMOVE_DISTANCE_RATIO = 0.22f;
+    private static final long ADD_MS = 180L;
+    private static final long REMOVE_MS = 140L;
+    // 错峰 18ms：太快看不出层次，太慢显得拖沓；最多 10 行，总时长封顶约 320ms
+    private static final long STEP_MS = 18L;
+    private static final int MAX_STAGGER = 10;
+    // 新行在旧行退场到一半时就开始进，两段有重叠，观感才连贯
+    private static final float OVERLAP = 0.30f;
+
+    /**
+     * 入场：Material 的 LinearOutSlowIn 曲线（cubic-bezier(0, 0, 0.2, 1)）。
+     *
+     * <p>这两条曲线在 androidx.interpolator 里，framework 只有 PathInterpolator，
+     * 直接写贝塞尔参数避免多引一个依赖。</p>
+     */
+    private static final android.view.animation.Interpolator ENTER =
+            new android.view.animation.PathInterpolator(0f, 0f, 0.2f, 1f);
+    /** 退场：Material 的 FastOutLinearIn 曲线（cubic-bezier(0.4, 0, 1, 1)） */
+    private static final android.view.animation.Interpolator EXIT =
+            new android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f);
 
     /** 1 = 从右进/向左出；-1 = 从左进/向右出 */
     private float direction = 1f;
@@ -63,8 +82,10 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
     public boolean animateAdd(@NonNull RecyclerView.ViewHolder holder) {
         endAnimation(holder);
         View v = holder.itemView;
-        v.setTranslationX(direction * widthOf(v));
-        v.setAlpha(0f);
+        v.setTranslationX(direction * widthOf(v) * ADD_DISTANCE_RATIO);
+        v.setAlpha(0.35f);
+        v.setScaleX(0.98f);
+        v.setScaleY(0.98f);
         pendingAdds.add(holder);
         return true;
     }
@@ -79,8 +100,8 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
         for (int i = 0; i < removes.size(); i++) {
             startRemove(removes.get(i), Math.min(i, MAX_STAGGER) * STEP_MS);
         }
-        // 新增在移除之后稍晚开始：视觉上「旧行先退，新行再进」
-        final long addStart = removes.isEmpty() ? 0 : REMOVE_MS / 2;
+        // 新增在旧行退场进行到三成时开始：两段动画有重叠，衔接才不显断档
+        final long addStart = removes.isEmpty() ? 0 : (long) (REMOVE_MS * OVERLAP);
         for (int i = 0; i < adds.size(); i++) {
             startAdd(adds.get(i), addStart + Math.min(i, MAX_STAGGER) * STEP_MS);
         }
@@ -90,14 +111,15 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
         runningRemoves.add(holder);
         final View v = holder.itemView;
         v.animate()
-                .translationX(-direction * widthOf(v))
+                .translationX(-direction * widthOf(v) * REMOVE_DISTANCE_RATIO)
                 .alpha(0f)
+                .scaleX(0.98f)
+                .scaleY(0.98f)
                 .setDuration(REMOVE_MS)
                 .setStartDelay(delay)
-                .setInterpolator(new DecelerateInterpolator())
+                .setInterpolator(EXIT)
                 .withEndAction(() -> {
-                    v.setAlpha(1f);
-                    v.setTranslationX(0f);
+                    reset(v);
                     runningRemoves.remove(holder);
                     dispatchRemoveFinished(holder);
                     dispatchAnimationFinished(holder);
@@ -111,12 +133,13 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
         v.animate()
                 .translationX(0f)
                 .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
                 .setDuration(ADD_MS)
                 .setStartDelay(delay)
-                .setInterpolator(new DecelerateInterpolator())
+                .setInterpolator(ENTER)
                 .withEndAction(() -> {
-                    v.setAlpha(1f);
-                    v.setTranslationX(0f);
+                    reset(v);
                     runningAdds.remove(holder);
                     dispatchAddFinished(holder);
                     dispatchAnimationFinished(holder);
@@ -175,21 +198,18 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
         final View v = item.itemView;
         v.animate().cancel();
         if (pendingAdds.remove(item)) {
-            v.setAlpha(1f);
-            v.setTranslationX(0f);
+            reset(v);
             dispatchAddFinished(item);
         }
         if (pendingRemoves.remove(item)) {
             dispatchRemoveFinished(item);
         }
         if (runningAdds.remove(item)) {
-            v.setAlpha(1f);
-            v.setTranslationX(0f);
+            reset(v);
             dispatchAddFinished(item);
         }
         if (runningRemoves.remove(item)) {
-            v.setAlpha(1f);
-            v.setTranslationX(0f);
+            reset(v);
             dispatchRemoveFinished(item);
         }
         if (runningMoves.remove(item)) {
@@ -205,20 +225,17 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
             dispatchRemoveFinished(h);
         }
         for (RecyclerView.ViewHolder h : new ArrayList<>(pendingAdds)) {
-            h.itemView.setAlpha(1f);
-            h.itemView.setTranslationX(0f);
+            reset(h.itemView);
             dispatchAddFinished(h);
         }
         for (RecyclerView.ViewHolder h : new ArrayList<>(runningRemoves)) {
             h.itemView.animate().cancel();
-            h.itemView.setAlpha(1f);
-            h.itemView.setTranslationX(0f);
+            reset(h.itemView);
             dispatchRemoveFinished(h);
         }
         for (RecyclerView.ViewHolder h : new ArrayList<>(runningAdds)) {
             h.itemView.animate().cancel();
-            h.itemView.setAlpha(1f);
-            h.itemView.setTranslationX(0f);
+            reset(h.itemView);
             dispatchAddFinished(h);
         }
         for (RecyclerView.ViewHolder h : new ArrayList<>(runningMoves)) {
@@ -239,6 +256,14 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
         return !pendingAdds.isEmpty() || !pendingRemoves.isEmpty()
                 || !runningAdds.isEmpty() || !runningRemoves.isEmpty()
                 || !runningMoves.isEmpty();
+    }
+
+    /** 动画收尾复位：位图/缩放/透明度一律回到稳态，避免残留带进复用 */
+    private static void reset(View v) {
+        v.setAlpha(1f);
+        v.setTranslationX(0f);
+        v.setScaleX(1f);
+        v.setScaleY(1f);
     }
 
     private static int widthOf(View v) {
