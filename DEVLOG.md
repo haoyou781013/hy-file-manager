@@ -112,7 +112,18 @@ root 区域（`/data`、`/system`、`/vendor` 等）应用进程没有写权限�
 ⚠ 代码里 `zipReturnScroll` 字段上有醒目注释：新增进包入口必须同时 push
 滚动快照，否则路径与位置会错位。
 
-### 改进：目录过渡动画换成 RecyclerView ItemAnimator（观感版）
+### 改进：目录过渡动画照 TwinFile 实现（整套列表小幅滑动）
+
+逐行 / ItemAnimator 两种做法都试过，前者受回收复用影响，后者在整目录替换时
+看不到位移。最终照 TwinFile（copylee711/twinfile，PaneView.kt）的做法：
+
+- **不动列表项**，只对整个 RecyclerView 做一次 `translationX` + `alpha` 动画
+- 沿导航方向偏移 18% 屏宽，alpha 0.25 → 1，240ms，FastOutSlowIn 曲线
+- 关闭 RecyclerView 自带 item 动画，避免两套动画打架
+
+观感上就是新目录整体从一侧轻轻推入并淡入，安静、连贯，没有逐行错峰的干扰。
+
+### 已废弃：目录过渡动画换成 RecyclerView ItemAnimator（观感版）
 
 前面的行级动画是手写遍历子 View，架构上有硬伤（复用残留 → 三段动画、错位）。
 现改为自定义 `SlideItemAnimator`（参考 wasabeef/recyclerview-animators）：
