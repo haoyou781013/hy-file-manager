@@ -3423,10 +3423,13 @@ public class FileManagerModule extends HyVqModule {
         final RecyclerView rv = p.list;
         rv.animate().cancel();
         final int w = rv.getWidth() > 0 ? rv.getWidth() : dp(360);
-        // 只平移 + 轻度透明。**不要缩放**：整块缩放会让文字/缩略图按位图拉伸
-        // （发虚），动画结束回到 1 时突然变清晰，看起来就是「结束后闪一下」。
+        // 只做位移，不做透明度和缩放：
+        //   · 缩放 → 位图拉伸后回 1 会「突然变清晰」
+        //   · 透明度 → 内容在动画期间一直半透明，结束时才「实」起来，
+        //     观感同样是「结束才刷新」
+        // 位移由 ViewPager 式的手感承担，最干净。
         rv.setTranslationX((forward ? 1f : -1f) * w * 0.12f);
-        rv.setAlpha(0.86f);
+        rv.setAlpha(1f);
     }
 
     private void runPaneSlide(final Pane p) {
@@ -3446,14 +3449,10 @@ public class FileManagerModule extends HyVqModule {
             started[0] = true;
             rv.animate()
                     .translationX(0f)
-                    .alpha(1f)
                     .setDuration(180)
                     .setInterpolator(new android.view.animation.PathInterpolator(
                             0.4f, 0f, 0.2f, 1f))
-                    .withEndAction(() -> {
-                        rv.setTranslationX(0f);
-                        rv.setAlpha(1f);
-                    })
+                    .withEndAction(() -> rv.setTranslationX(0f))
                     .start();
         };
         final android.view.ViewTreeObserver vto = rv.getViewTreeObserver();
