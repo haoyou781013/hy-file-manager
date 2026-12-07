@@ -80,6 +80,9 @@ public final class ThumbLoader {
 
     private static final AtomicInteger COUNTER = new AtomicInteger();
 
+    /** 缩略图生成算法版本；改变图标/裁剪方式时 +1 即可让旧缓存失效 */
+    private static final int THUMB_VERSION = 2;
+
     private static final ExecutorService POOL =
             Executors.newFixedThreadPool(3, r -> {
                 Thread t = new Thread(r, "thumb-" + COUNTER.incrementAndGet());
@@ -122,7 +125,9 @@ public final class ThumbLoader {
     public static void load(Context ctx, final ImageView iv, final String path,
                             final String name, final long mtime, final OnFail onFail) {
         if (iv == null || path == null) return;
-        final String cacheKey = path + "@" + mtime;
+        // 缓存键带版本号：图标绘制方式变更（如 APK 圆形遮罩）后，
+        // 旧缓存不会继续命中，避免用户看到旧样式原地图标。
+        final String cacheKey = path + "@" + mtime + "@" + THUMB_VERSION;
         iv.setTag(cacheKey);
 
         // ① 内存
@@ -263,12 +268,44 @@ public final class ThumbLoader {
             if (low.endsWith(".apk")) {
                 Bitmap bm = decodeApk(realPath);
                 if (bm == null) bm = decodeApkDirect(realPath);
-                return bm;
+                // APK 图标裁成圆形：与系统桌面/应用列表的观感一致
+                return bm == null ? null : circleMask(bm);
             }
         } catch (Throwable ignored) {
             // 解码失败静默（列表里保留类型图标即可，不弹错误打扰）
         }
         return null;
+    }
+
+    /**
+     * 把图标裁成圆形。
+     *
+     * <p>用 BitmapShader + drawCircle 而不是 RoundedBitmapDrawable：
+     * 一次性生成位图，后续缓存/复用不用再走 Drawable 绘制路径；
+     * 圆形边界做抗锯齿，缩到列表尺寸也不会有毛边。</p>
+     */
+    private static Bitmap circleMask(Bitmap src) {
+        if (src == null) return null;
+        try {
+            final int size = Math.min(src.getWidth(), src.getHeight());
+            if (size <= 0) return src;
+            Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(out);
+            android.graphics.Paint paint = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            android.graphics.BitmapShader shader = new android.graphics.BitmapShader(
+                    src, android.graphics.Shader.TileMode.CLAMP,
+                    android.graphics.Shader.TileMode.CLAMP);
+            // 居中裁剪：非正方形图标取中间正方形
+            float dx = (src.getWidth() - size) / 2f;
+            float dy = (src.getHeight() - size) / 2f;
+            c.translate(-dx, -dy);
+            paint.setShader(shader);
+            c.drawCircle(dx + size / 2f, dy + size / 2f, size / 2f, paint);
+            return out;
+        } catch (Throwable t) {
+            return src;
+        }
     }
 
     private static Bitmap decodeImage(String path) {

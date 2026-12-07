@@ -25,10 +25,10 @@ import java.util.List;
  */
 public final class SlideItemAnimator extends SimpleItemAnimator {
 
-    private static final long ADD_MS = 150L;
-    private static final long REMOVE_MS = 130L;
-    private static final long STEP_MS = 12L;
-    private static final int MAX_STAGGER = 12;
+    private static final long ADD_MS = 110L;
+    private static final long REMOVE_MS = 90L;
+    private static final long STEP_MS = 8L;
+    private static final int MAX_STAGGER = 10;
 
     /** 1 = 从右进/向左出；-1 = 从左进/向右出 */
     private float direction = 1f;
