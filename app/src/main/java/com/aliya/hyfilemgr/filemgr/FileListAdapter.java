@@ -484,16 +484,15 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
     /**
      * 真实图标（APK / EXE / DLL / ICO）的尺寸补偿。
      *
-     * <p>这类图标裁圆或本身带圆角后，视觉面积比「四角顶满」的文件夹图标小一圈；
-     * 实测对照 MT 仍偏小，这里按 1.14 倍放大绘制（只缩放 ImageView，
-     * 不改变槽位尺寸，不会挤到文字）。</p>
+     * <p>改为圆角方形后视觉面积已接近文件夹图标，只保留 1.06 的轻微补偿
+     * （只缩放 ImageView，不改变槽位尺寸，不会挤到文字）。</p>
      */
     private static void applyIconScale(VH h, FileEntry e) {
         String low = e.name == null ? "" : e.name.toLowerCase(java.util.Locale.ROOT);
         boolean iconLike = low.endsWith(".apk") || low.endsWith(".ico")
                 || low.endsWith(".exe") || low.endsWith(".dll")
                 || low.endsWith(".mun") || low.endsWith(".cpl");
-        float k = iconLike ? 1.14f : 1f;
+        float k = iconLike ? 1.06f : 1f;
         h.icon.setScaleX(k);
         h.icon.setScaleY(k);
     }

@@ -81,7 +81,21 @@ public final class ThumbLoader {
     private static final AtomicInteger COUNTER = new AtomicInteger();
 
     /** 缩略图生成算法版本；改变图标/裁剪方式时 +1 即可让旧缓存失效 */
-    private static final int THUMB_VERSION = 3;
+    private static final int THUMB_VERSION = 4;
+
+    /**
+     * 图标专用池（APK / EXE / ICO）。
+     *
+     * <p>与图片/视频缩略图分开：视频首帧解码一个就要几十到几百毫秒，
+     * 混在一起时进目录瞬间解析 APK 图标会被排在后面，表现为「图标没赶上，
+     * 先看到类型图标，过一会儿才补上」。</p>
+     */
+    private static final ExecutorService ICON_POOL =
+            Executors.newFixedThreadPool(3, r -> {
+                Thread t = new Thread(r, "HyIcon");
+                t.setDaemon(true);
+                return t;
+            });
 
     private static final ExecutorService POOL =
             Executors.newFixedThreadPool(3, r -> {
@@ -173,8 +187,13 @@ public final class ThumbLoader {
             return;
         }
 
-        // 抢到了 → 在池里解码，完成后通知所有等待者
-        POOL.execute(() -> {
+        // 抢到了 → 在池里解码，完成后通知所有等待者。
+        // 图标类走独立池：不与视频首帧/大图解码抢线程，进目录时能先出图标。
+        String lowName = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        boolean iconTask = lowName.endsWith(".apk") || lowName.endsWith(".ico")
+                || com.aliya.hyfilemgr.icon.PeIconExtractor.supports(lowName);
+        final ExecutorService pool = iconTask ? ICON_POOL : POOL;
+        pool.execute(() -> {
             Bitmap decoded = null;
             try {
                 decoded = readDisk(app, key);
@@ -256,12 +275,12 @@ public final class ThumbLoader {
             if (low.endsWith(".ico")) {
                 com.aliya.hyfilemgr.icon.IcoDecoder.Result r =
                         com.aliya.hyfilemgr.icon.IcoDecoder.decode(realPath, TARGET_PX * 2);
-                return r == null ? null : fitIcon(r.bitmap, false);
+                return r == null ? null : fitIcon(r.bitmap, true);
             }
             // ② Windows PE（exe/dll/mun/cpl）：从 .rsrc 节提取图标
             if (com.aliya.hyfilemgr.icon.PeIconExtractor.supports(low)) {
                 Bitmap bm = com.aliya.hyfilemgr.icon.PeIconExtractor.extractIcon(realPath, TARGET_PX * 2);
-                return bm == null ? null : fitIcon(bm, false);
+                return bm == null ? null : fitIcon(bm, true);
             }
             if (isImage(low)) return decodeImage(realPath);
             if (isVideo(low)) return decodeVideo(realPath);
@@ -284,13 +303,13 @@ public final class ThumbLoader {
      * 四周自带一大圈透明 padding，直接画出来时内容只占约七成，
      * 和「图形基本铺满」的文件夹图标并排看就明显偏小。</p>
      */
-    private static Bitmap fitIcon(Bitmap src, boolean circle) {
+    private static Bitmap fitIcon(Bitmap src, boolean round) {
         if (src == null) return null;
         Bitmap s = scaleTo(src, TARGET_PX);
         Bitmap t = trimTransparent(s);
         if (t != s) s = t;
         Bitmap r = scaleTo(s, TARGET_PX);   // 裁边后可能小于目标，补回去
-        return circle ? circleMask(r) : r;
+        return round ? roundMask(r) : r;
     }
 
     /** 裁掉四周全透明像素；全透明或无裁剪时返回原图 */
@@ -325,13 +344,12 @@ public final class ThumbLoader {
     }
 
     /**
-     * 把图标裁成圆形。
+     * 把图标裁成圆角方形（不裁成圆形）。
      *
-     * <p>用 BitmapShader + drawCircle 而不是 RoundedBitmapDrawable：
-     * 一次性生成位图，后续缓存/复用不用再走 Drawable 绘制路径；
-     * 圆形边界做抗锯齿，缩到列表尺寸也不会有毛边。</p>
+     * <p>圆形会把图标四角裁掉，视觉面积比文件夹图标小一圈；改用圆角方形：
+     * 保留原图标造型，只把直角磨圆（半径取边长的 22%，接近系统图标的观感）。</p>
      */
-    private static Bitmap circleMask(Bitmap src) {
+    private static Bitmap roundMask(Bitmap src) {
         if (src == null) return null;
         try {
             final int size = Math.min(src.getWidth(), src.getHeight());
@@ -340,15 +358,16 @@ public final class ThumbLoader {
             android.graphics.Canvas c = new android.graphics.Canvas(out);
             android.graphics.Paint paint = new android.graphics.Paint(
                     android.graphics.Paint.ANTI_ALIAS_FLAG);
-            android.graphics.BitmapShader shader = new android.graphics.BitmapShader(
+            paint.setShader(new android.graphics.BitmapShader(
                     src, android.graphics.Shader.TileMode.CLAMP,
-                    android.graphics.Shader.TileMode.CLAMP);
-            // 居中裁剪：非正方形图标取中间正方形
+                    android.graphics.Shader.TileMode.CLAMP));
             float dx = (src.getWidth() - size) / 2f;
             float dy = (src.getHeight() - size) / 2f;
             c.translate(-dx, -dy);
-            paint.setShader(shader);
-            c.drawCircle(dx + size / 2f, dy + size / 2f, size / 2f, paint);
+            android.graphics.RectF r = new android.graphics.RectF(
+                    dx, dy, dx + size, dy + size);
+            float radius = size * 0.22f;
+            c.drawRoundRect(r, radius, radius, paint);
             return out;
         } catch (Throwable t) {
             return src;
