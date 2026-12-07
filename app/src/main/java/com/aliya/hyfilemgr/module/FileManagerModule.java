@@ -3431,26 +3431,40 @@ public class FileManagerModule extends HyVqModule {
 
     private void runPaneSlide(final Pane p) {
         final RecyclerView rv = p.list;
-        // ⚠ 必须等这一帧的布局走完再起动画。
+        // ⚠ 必须等 RecyclerView 真正完成这次布局再起动画。
         //
-        // setData 只是把 RecyclerView 标记为脏，新行要等下一次 layout 才真正上屏；
-        // 而 ViewPropertyAnimator 在同一帧就开始跑 —— 结果是前几帧滑动的还是
-        // 旧内容，布局完成时新行才出现，观感就成了「动画结束才刷新、像闪一下」。
-        // 起点状态已在 preparePaneSlide 里设好，这一帧新内容会以偏移状态画出，
-        // post 到下一帧再启动动画正好衔接。
-        rv.post(() -> {
+        // setData 只把列表标脏，新行要等 traversal 阶段（layout/draw）才上屏；
+        // post() 的 Runnable 排在 Handler 队列里，经常先于 traversal 执行 ——
+        // 于是动画前几帧滑的仍是旧内容，布局完成时新行才出现，
+        // 观感就是「动画结束才刷新、像闪一下」（用户两次反馈同一现象）。
+        //
+        // 用 OnGlobalLayoutListener 精确等到布局结束；再加一个延迟兜底，
+        // 防止「数据没变化、不触发布局」时动画永远不启动。
+        final boolean[] started = {false};
+        final Runnable startAnim = () -> {
+            if (started[0]) return;
+            started[0] = true;
             rv.animate()
                     .translationX(0f)
                     .alpha(1f)
                     .setDuration(180)
-                    .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
+                    .setInterpolator(new android.view.animation.PathInterpolator(
+                            0.4f, 0f, 0.2f, 1f))
                     .withEndAction(() -> {
-                        // 结束时状态已到目标值，这里只做幂等兜底，不产生视觉变化
                         rv.setTranslationX(0f);
                         rv.setAlpha(1f);
                     })
                     .start();
+        };
+        final android.view.ViewTreeObserver vto = rv.getViewTreeObserver();
+        vto.addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override public void onGlobalLayout() {
+                android.view.ViewTreeObserver v = rv.getViewTreeObserver();
+                if (v.isAlive()) v.removeOnGlobalLayoutListener(this);
+                startAnim.run();
+            }
         });
+        rv.postDelayed(startAnim, 150);
     }
 
     /** 换数据前把锚点钉在顶部（同步，不触发滚动动画，不会取消 ItemAnimator） */
