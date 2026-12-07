@@ -2628,7 +2628,10 @@ public class FileManagerModule extends HyVqModule {
                         if (isInstallerExt(e.name)) {
                             // apk / xapk 交给内置安装流程（含 APK 信息预检）
                             String low = e.name.toLowerCase(java.util.Locale.ROOT);
-                            if (low.endsWith(".apk") || low.endsWith(".xapk")) {
+                            if (low.endsWith(".apk")) {
+                                // 照 MT：点 APK 先弹信息页，安装由弹窗里的「安装」触发
+                                showApkInfoDialog(e.path, e.name);
+                            } else if (low.endsWith(".xapk")) {
                                 installApkByName(e.path, e.name, false);
                             } else {
                                 // aab / apks / apkm / zipx：系统安装器不认，
@@ -14086,6 +14089,302 @@ public class FileManagerModule extends HyVqModule {
 
     /** 打开方式弹窗：默认展示**内置**打开方式；左下角可切换到**系统**打开方式。
      *  系统页列出系统已注册的应用（点击直接由该应用打开），**不拉起系统选择器**。 */
+    // ══════ APK 信息页（MT 同款字段） ══════
+
+    /** APK 清单信息（后台读取，主线程只负责渲染） */
+    private static final class ApkInfo {
+        String label, pkg, verName, signScheme, hardening;
+        long verCode, size;
+        int targetSdk, minSdk;
+        android.graphics.drawable.Drawable icon;
+        boolean installed;
+        String instVerName, dataDir, apkPath;
+        long instVerCode;
+        int uid;
+    }
+
+    private void showApkInfoDialog(final String path, final String fileName) {
+        runReadTask(() -> {
+            ApkInfo info = readApkInfo(path);
+            handler.post(() -> {
+                if (detached) return;
+                if (info == null) {
+                    UiKit.alert(ctx, "无法读取 APK 信息（文件损坏或不完整）");
+                    return;
+                }
+                buildApkInfoDialog(path, fileName, info);
+            });
+        });
+    }
+
+    private void buildApkInfoDialog(final String path, final String fileName,
+                                    final ApkInfo info) {
+        int p4 = dp(4);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        // ── 顶部：图标 + 名称 + 版本名 ──
+        LinearLayout head = new LinearLayout(ctx);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.setPadding(p4, dp(4), p4, dp(10));
+        android.widget.ImageView icon = new android.widget.ImageView(ctx);
+        if (info.icon != null) {
+            icon.setImageDrawable(info.icon);
+        } else {
+            icon.setImageResource(R.drawable.ic_apk);
+        }
+        head.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout titleCol = new LinearLayout(ctx);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setPadding(dp(12), 0, 0, 0);
+        TextView tvName = new TextView(ctx);
+        tvName.setText(info.label == null ? "" : info.label);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvName.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvName.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
+        TextView tvVer = new TextView(ctx);
+        tvVer.setText(info.verName == null ? "" : info.verName);
+        tvVer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvVer.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
+        titleCol.addView(tvName);
+        titleCol.addView(tvVer);
+        head.addView(titleCol);
+        box.addView(head);
+
+        // ── 信息行 ──
+        addApkInfoRow(box, "包名", info.pkg);
+        addApkInfoRow(box, "版本号", String.valueOf(info.verCode));
+        addApkInfoRow(box, "安装包大小", FileOps.formatSize(info.size));
+        addApkInfoRow(box, "签名状态", info.signScheme);
+        addApkInfoRow(box, "加固状态", info.hardening == null ? "未检测到加固" : info.hardening);
+        addApkInfoRow(box, "目标系统", apiLabel(info.targetSdk));
+        addApkInfoRow(box, "最低系统", apiLabel(info.minSdk));
+        if (info.installed) {
+            addApkInfoRow(box, "已安装", (info.instVerName == null ? "" : info.instVerName)
+                    + " (" + info.instVerCode + ")");
+            addApkInfoRow(box, "数据目录", info.dataDir);
+            addApkInfoRow(box, "APK 路径", info.apkPath);
+            addApkInfoRow(box, "UID", String.valueOf(info.uid));
+        }
+
+        // ── 按钮：查看 / 安装 ──
+        LinearLayout btns = new LinearLayout(ctx);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView btnView = new TextView(ctx);
+        btnView.setText("查看");
+        btnView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnView.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
+        btnView.setPadding(p4, dp(12), p4, dp(12));
+        TextView btnInstall = new TextView(ctx);
+        btnInstall.setText("安装");
+        btnInstall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnInstall.setTypeface(null, android.graphics.Typeface.BOLD);
+        btnInstall.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
+        btnInstall.setPadding(dp(16), dp(12), p4, dp(12));
+        btns.addView(btnView, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btns.addView(btnInstall);
+        box.addView(btns);
+
+        final android.app.Dialog d = UiKit.glassDialog(ctx, box);
+        btnView.setOnClickListener(v -> {
+            d.dismiss();
+            enterZip(path);            // 包内浏览
+        });
+        btnInstall.setOnClickListener(v -> {
+            d.dismiss();
+            installApkByName(path, fileName, false);
+        });
+        d.show();
+    }
+
+    /** 信息行：左标签固定宽，右值可换行 */
+    private void addApkInfoRow(LinearLayout box, String label, String value) {
+        if (value == null) value = "—";
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(dp(4), dp(5), dp(4), dp(5));
+        TextView l = new TextView(ctx);
+        l.setText(label);
+        l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        l.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(78),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        TextView v = new TextView(ctx);
+        v.setText(value);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        v.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
+        v.setTextIsSelectable(true);
+        row.addView(l, llp);
+        row.addView(v, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(row);
+    }
+
+    /** API 号 → 「Android 版本 (API n)」 */
+    private static String apiLabel(int api) {
+        if (api <= 0) return "—";
+        String ver;
+        switch (api) {
+            case 23: ver = "6.0"; break;
+            case 24: ver = "7.0"; break;
+            case 25: ver = "7.1"; break;
+            case 26: ver = "8.0"; break;
+            case 27: ver = "8.1"; break;
+            case 28: ver = "9"; break;
+            case 29: ver = "10"; break;
+            case 30: ver = "11"; break;
+            case 31: ver = "12"; break;
+            case 32: ver = "12L"; break;
+            case 33: ver = "13"; break;
+            case 34: ver = "14"; break;
+            case 35: ver = "15"; break;
+            case 36: ver = "16"; break;
+            default: ver = null;
+        }
+        return ver == null ? "API " + api : "Android " + ver + " (API " + api + ")";
+    }
+
+    private ApkInfo readApkInfo(String path) {
+        try {
+            android.content.pm.PackageManager pm = ctx.getPackageManager();
+            final int flags = android.content.pm.PackageManager.GET_ACTIVITIES
+                    | android.content.pm.PackageManager.GET_SIGNATURES;
+            android.content.pm.PackageInfo pi = pm.getPackageArchiveInfo(path, flags);
+            if (pi == null || pi.applicationInfo == null) return null;
+            android.content.pm.ApplicationInfo ai = pi.applicationInfo;
+            ai.sourceDir = path;
+            ai.publicSourceDir = path;
+
+            ApkInfo info = new ApkInfo();
+            info.pkg = pi.packageName;
+            info.verName = pi.versionName;
+            info.verCode = android.os.Build.VERSION.SDK_INT >= 28
+                    ? pi.getLongVersionCode() : pi.versionCode;
+            info.size = new java.io.File(path).length();
+            info.targetSdk = ai.targetSdkVersion;
+            info.minSdk = android.os.Build.VERSION.SDK_INT >= 24 ? ai.minSdkVersion : 0;
+            try { info.icon = ai.loadIcon(pm); } catch (Throwable ignored) { }
+            try {
+                CharSequence lb = ai.loadLabel(pm);
+                info.label = lb == null ? info.pkg : lb.toString();
+            } catch (Throwable ignored) { info.label = info.pkg; }
+            info.signScheme = detectSignatureScheme(path);
+            info.hardening = detectHardening(path);
+
+            // 已安装信息
+            try {
+                android.content.pm.PackageInfo inst = pm.getPackageInfo(info.pkg, 0);
+                info.installed = true;
+                info.instVerName = inst.versionName;
+                info.instVerCode = android.os.Build.VERSION.SDK_INT >= 28
+                        ? inst.getLongVersionCode() : inst.versionCode;
+                info.dataDir = "/data/user/0/" + info.pkg;
+                if (inst.applicationInfo != null) {
+                    info.apkPath = inst.applicationInfo.sourceDir;
+                    info.uid = inst.applicationInfo.uid;
+                }
+            } catch (Throwable ignored) { }
+            return info;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * 判断签名方案：V1 看 META-INF 下的签名块，V2/V3 解析 APK Signing Block。
+     *
+     * <p>APK Signing Block 结构（小端）：size(8) + pairs + size(8) + magic(16 字节
+     * 「APK Sig Block 42」)。pair = length(8) + id(4) + value。id 0x7109871a = V2，
+     * 0xf05368c0 = V3。这里只读文件尾部 128KB 定位 magic，够用且不用整包读入。</p>
+     */
+    private static String detectSignatureScheme(String path) {
+        boolean v1 = false;
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(path)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                String n = en.nextElement().getName().toUpperCase(java.util.Locale.ROOT);
+                if (n.startsWith("META-INF/") && (n.endsWith(".RSA")
+                        || n.endsWith(".DSA") || n.endsWith(".EC"))) {
+                    v1 = true;
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        boolean v2 = false, v3 = false;
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(path, "r")) {
+            long len = raf.length();
+            int tail = (int) Math.min(len, 128 * 1024);
+            byte[] buf = new byte[tail];
+            raf.seek(len - tail);
+            raf.readFully(buf);
+            byte[] magic = "APK Sig Block 42".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            int m = -1;
+            for (int i = buf.length - magic.length; i >= 0; i--) {
+                boolean hit = true;
+                for (int k = 0; k < magic.length; k++) {
+                    if (buf[i + k] != magic[k]) { hit = false; break; }
+                }
+                if (hit) { m = i; break; }
+            }
+            if (m > 0) {
+                java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(buf)
+                        .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                long blockSize = bb.getLong(m - 8);
+                int pairsStart = (int) (m - 8 - blockSize);
+                if (pairsStart >= 0) {
+                    int p = pairsStart;
+                    while (p + 12 <= m - 8) {
+                        long pairLen = bb.getLong(p);
+                        if (pairLen < 4) break;
+                        int id = bb.getInt(p + 8);
+                        if (id == 0x7109871a) v2 = true;
+                        else if (id == 0xf05368c0) v3 = true;
+                        p += 8 + pairLen;
+                    }
+                }
+                if (!v2 && !v3) v2 = true;   // 块存在但解析失败：按 V2+ 处理
+            }
+        } catch (Throwable ignored) {
+        }
+
+        StringBuilder sb = new StringBuilder();
+        if (v1) sb.append("V1");
+        if (v2 || v3) {
+            if (sb.length() > 0) sb.append("+");
+            sb.append("V2");
+            if (v3) sb.append("+V3");
+        }
+        return sb.length() == 0 ? "未签名" : sb.toString();
+    }
+
+    /** 按已知加固库特征识别；识别不到返回 null */
+    private static String detectHardening(String path) {
+        String[][] sig = {
+                {"libjiagu", "360 加固"},
+                {"libtup", "腾讯乐固"},
+                {"libshell", "腾讯乐固"},
+                {"libdexhelper", "梆梆加固"},
+                {"libmobisec", "阿里聚安全"},
+                {"libnesec", "网易易盾"},
+        };
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(path)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                String n = en.nextElement().getName().toLowerCase(java.util.Locale.ROOT);
+                for (String[] kv : sig) {
+                    if (n.contains(kv[0])) return kv[1];
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     private void showOpenWithDialog(final String pathOrUri, final String name, final boolean isUri) {
         final String ext = FileTypes.extOf(name);
         final boolean isImg = Exts.isImage(ext);

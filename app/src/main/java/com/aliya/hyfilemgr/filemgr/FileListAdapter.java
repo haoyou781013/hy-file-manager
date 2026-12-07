@@ -399,17 +399,22 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
             h.icon.setColorFilter(null);
             h.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             h.icon.setImageResource(iconRes(e));
+            applyIconScale(h, e);
             ThumbLoader.load(context, h.icon, e.path, e.name, e.lastModified,
                     iv -> {
                         // 回退：重新贴上类型图标
                         iv.setColorFilter(null);
                         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
                         iv.setImageResource(iconRes(e));
+                        iv.setScaleX(1f);
+                        iv.setScaleY(1f);
                     });
         } else {
             h.icon.setColorFilter(null);
             h.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             h.icon.setImageResource(iconRes(e));
+            h.icon.setScaleX(1f);
+            h.icon.setScaleY(1f);
         }
         if (!useThumb) {
             int iconColor;
@@ -474,6 +479,23 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
             return true;
         });
         h.check.setOnClickListener(v -> toggle(e, h.check, h.getAbsoluteAdapterPosition()));
+    }
+
+    /**
+     * 真实图标（APK / EXE / DLL / ICO）的尺寸补偿。
+     *
+     * <p>这类图标裁圆或本身带圆角后，视觉面积比「四角顶满」的文件夹图标小一圈；
+     * 实测对照 MT 仍偏小，这里按 1.14 倍放大绘制（只缩放 ImageView，
+     * 不改变槽位尺寸，不会挤到文字）。</p>
+     */
+    private static void applyIconScale(VH h, FileEntry e) {
+        String low = e.name == null ? "" : e.name.toLowerCase(java.util.Locale.ROOT);
+        boolean iconLike = low.endsWith(".apk") || low.endsWith(".ico")
+                || low.endsWith(".exe") || low.endsWith(".dll")
+                || low.endsWith(".mun") || low.endsWith(".cpl");
+        float k = iconLike ? 1.14f : 1f;
+        h.icon.setScaleX(k);
+        h.icon.setScaleY(k);
     }
 
     /** 图标按类型区分：文件夹=ic_folder；文件按扩展名归 6 类（图片/视频/音频/文档/APK/压缩包） */
