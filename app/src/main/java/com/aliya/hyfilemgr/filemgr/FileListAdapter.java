@@ -364,6 +364,13 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
     @Override
     public void onBindViewHolder(VH h, int position) {
         FileEntry e = entries.get(position);
+        // ⚠ 行视图会被回收复用：切换目录的错峰动画给旧行设过 translationX / alpha，
+        // 若动画被打断（快速连点目录、滚动回收），残留值会带到复用后的新行上 ——
+        // 表现就是「长列表动画结束后某些行整体偏到右边、左边留一块空白」。
+        // 每次绑定都强制归零，动画在绑定之后重新设置。
+        h.itemView.animate().cancel();
+        h.itemView.setTranslationX(0f);
+        h.itemView.setAlpha(1f);
         h.name.setText(e.name);
         h.sub.setText(buildSub(e));
         boolean checked = selected != null && selected.contains(e);

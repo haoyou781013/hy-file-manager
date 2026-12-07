@@ -3481,7 +3481,20 @@ public class FileManagerModule extends HyVqModule {
             c.animate().translationX(outX).alpha(0f)
                     .setDuration(ANIM_DIR_ITEM_OUT).setStartDelay(delay).start();
         }
-        rv.postDelayed(then, total + ANIM_DIR_ITEM_OUT + 10);
+        // 动画结束时把还在屏上的行复位，防止被打断的动画留下偏移
+        rv.postDelayed(() -> {
+            try {
+                for (int i = 0; i < rv.getChildCount(); i++) {
+                    android.view.View c = rv.getChildAt(i);
+                    if (c == null) continue;
+                    c.animate().cancel();
+                    c.setTranslationX(0f);
+                    c.setAlpha(1f);
+                }
+            } catch (Throwable ignored) {
+            }
+            then.run();
+        }, total + ANIM_DIR_ITEM_OUT + 10);
     }
 
     /**
@@ -3505,7 +3518,20 @@ public class FileManagerModule extends HyVqModule {
                     c.setAlpha(0f);
                     c.animate().translationX(0f).alpha(1f)
                             .setDuration(ANIM_DIR_ITEM_IN)
-                            .setStartDelay(i * ANIM_DIR_STEP).start();
+                            .setStartDelay(i * ANIM_DIR_STEP)
+                            .withEndAction(() -> {
+                                c.setTranslationX(0f);
+                                c.setAlpha(1f);
+                            })
+                            .start();
+                }
+                // 超出动画范围的行（长列表下面那部分）保持原位，不参与动画
+                for (int i = n; i < rv.getChildCount(); i++) {
+                    android.view.View c = rv.getChildAt(i);
+                    if (c == null) continue;
+                    c.animate().cancel();
+                    c.setTranslationX(0f);
+                    c.setAlpha(1f);
                 }
             } catch (Throwable t) {
                 com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("playStaggerIn", t);
