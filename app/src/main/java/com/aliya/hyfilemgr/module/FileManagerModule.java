@@ -3338,6 +3338,10 @@ public class FileManagerModule extends HyVqModule {
             // ⭐ 切换目录必须从顶部开始（用户明确要求）。
             pinTop(p);
         }
+        // ⚠ 起点必须在换数据之前设好：否则新内容会先按最终位置画一帧，
+        // 下一帧才被挪到起点，看起来就是闪一下。
+        final boolean slide = dirChanged && animScale > 0f && p.list != null;
+        if (slide) preparePaneSlide(p, forward);
         p.adapter.setData(p.entries);
         // SAF/虚拟层查询失败时提示真实错误（不再静默空列表）
         if (p.entries.isEmpty() && p.lastResult.error != null
@@ -3350,7 +3354,7 @@ public class FileManagerModule extends HyVqModule {
             playStaggerAnimation(p.list);
         }
         // 目录切换：整个列表容器做一次小幅滑动 + 淡入（照 TwinFile 实现）
-        if (dirChanged) playPaneSlide(p, forward);
+        if (slide) runPaneSlide(p);
         p.lastAnimPath = p.path;
         if (p == active && pathText != null) {
             pathText.setText(displayPath(p.path));
@@ -3415,19 +3419,34 @@ public class FileManagerModule extends HyVqModule {
      * 被打断就残留偏移（前面几版踩过的坑）。整体滑动只碰容器这一个 View，
      * 没有复用问题，观感也更安静。</p>
      */
-    private void playPaneSlide(final Pane p, final boolean forward) {
-        if (p == null || p.list == null || animScale <= 0f) return;
+    private void preparePaneSlide(final Pane p, final boolean forward) {
         final RecyclerView rv = p.list;
-        final int w = rv.getWidth();
-        if (w <= 0) return;
         rv.animate().cancel();
-        rv.setTranslationX((forward ? 1f : -1f) * w * 0.18f);
-        rv.setAlpha(0.25f);
+        final int w = rv.getWidth() > 0 ? rv.getWidth() : dp(360);
+        rv.setPivotX(w / 2f);
+        rv.setPivotY(rv.getHeight() > 0 ? rv.getHeight() / 2f : dp(300));
+        rv.setTranslationX((forward ? 1f : -1f) * w * 0.14f);
+        // 轻微放大：抵消平移留下的空白条（只平移会露出一条背景）
+        rv.setScaleX(1.06f);
+        rv.setScaleY(1.06f);
+        rv.setAlpha(0.72f);
+    }
+
+    private void runPaneSlide(final Pane p) {
+        final RecyclerView rv = p.list;
         rv.animate()
                 .translationX(0f)
+                .scaleX(1f)
+                .scaleY(1f)
                 .alpha(1f)
-                .setDuration(240)
+                .setDuration(200)
                 .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
+                .withEndAction(() -> {
+                    rv.setScaleX(1f);
+                    rv.setScaleY(1f);
+                    rv.setTranslationX(0f);
+                    rv.setAlpha(1f);
+                })
                 .start();
     }
 
