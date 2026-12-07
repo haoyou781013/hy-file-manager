@@ -699,6 +699,19 @@ public class FileManagerModule extends HyVqModule {
          */
         final java.util.Deque<String> zipReturnStack = new java.util.ArrayDeque<>();
 
+        /**
+         * 与 {@link #zipReturnStack} 一一对应的滚动位置快照：{首项位置, 首项顶部偏移}。
+         *
+         * <p><b>⚠ 改动提醒（用户明确要求，勿删）</b>：退出压缩包必须回到
+         * <b>进入压缩包时的位置</b>，包括路径与列表滚动位置。只恢复路径不够 ——
+         * 用户从列表第 200 行点进压缩包，退回落回顶部就等于「找不到刚才的东西」。
+         * 新增进包入口时必须同时 push 一个快照，否则退出时位置会错位。</p>
+         */
+        final java.util.Deque<int[]> zipReturnScroll = new java.util.ArrayDeque<>();
+
+        /** 下一次 finishReload 要恢复的滚动位置；null 表示按「回顶部」处理 */
+        int[] pendingScrollRestore;
+
         Pane(String path) {
             this.path = path;
         }
@@ -3007,6 +3020,10 @@ public class FileManagerModule extends HyVqModule {
                 // 嵌套包的 getParent() 甚至会把人甩到 cacheDir。
                 if (!active.zipReturnStack.isEmpty()) {
                     String back = active.zipReturnStack.pop();
+                    // 与路径成对取出；finishReload 里会用它把列表滚回原位置
+                    int[] backScroll = active.zipReturnScroll.isEmpty()
+                            ? null : active.zipReturnScroll.pop();
+                    active.pendingScrollRestore = backScroll;
                     // 包内导航（navigateTo）在 backStack 里留下了一堆 zip:// 项，
                     // 不清掉的话，下次在该目录按后退会又钻回包里。
                     // 用迭代器而非 removeIf：Collection.removeIf 是 API 24+，
@@ -3282,37 +3299,49 @@ public class FileManagerModule extends HyVqModule {
         }
         sortMode = Math.max(SORT_NAME, Math.min(SORT_TIME, sortMode));
         sortEntries(p);
-        p.adapter.setData(p.entries);
 
-        // 翻目录/前进后退后的整体交叉淡化。
-        // 数据已经 bind 完再做动画，避免淡入时看到空列表。
-        // dirChanged 由调用方（reload）在分派前捕获后传入 —— 异步路径下
-        // 这个标志不能等到这里再读，否则可能已被下一次切目录改写。
-        if (dirChanged) {
-            playDirTransition(p.list);
-        }
-        // ⭐ 切换目录必须从顶部开始（用户明确要求）。
+        // ── 绑定数据 + 位置恢复 + 过渡动画 ──
         //
-        // 为什么要显式做：切换目录走 adapter.setData(p.entries)
-        // → notifyDataSetChanged()。而 p.entries 是**同一个 List 实例**
-        // （reload 里一直 clear + addAll），RecyclerView 在 notifyDataSetChanged
-        // 后会保留原来的 LinearLayoutManager 锛点，于是从第 N 行进去仍然停在第 N 行。
-        //
-        // 为什么用 dirChanged 而不用 dirFadePending：后者在上面的淡入动画块里
-        // 已经被消费（置 false）了，到这里永远是 false。所以在消费前先拷一份。
-        if (dirChanged) {
-            resetListToTop(p);
-        }
-        // SAF/虚拟层查询失败时提示真实错误（不再静默空列表，便于定位权限/uri格式问题）
-        if (p.entries.isEmpty() && p.lastResult.error != null && !p.lastResult.error.isEmpty()) {
-            UiKit.toast(ctx, p.lastResult.error);
-        }
-        // 入场动画只在「新建 surface」时播：冷启动后的首次加载。
-        // 翻目录/排序/删除后刷新都不播（官方 stagger 适用边界）。
-        // 目录为空时不播（没有可入场的子项），保持 staggerPending 等下次。
-        if (p.staggerPending && !p.entries.isEmpty()) {
-            p.staggerPending = false;
-            playStaggerAnimation(p.list);
+        // 结构说明（改这里前先读完）：
+        // ① 切换目录时先播「旧行依次左滑淡出」，动画结束再 setData 绑新数据、
+        //    播「新行从右依次滑入」—— 顺序反了会看到旧数据闪一下再滑走。
+        // ② 绑定必须在动画回调里做，且要校验 loadSeq：用户连续点目录时，
+        //    旧回调不能把旧数据盖回去。
+        final boolean animateDir = dirChanged && animScale > 0f
+                && p.list != null && p.list.getChildCount() > 0;
+        final int bindSeq = p.loadSeq;
+        Runnable bind = () -> {
+            if (bindSeq != p.loadSeq) return;   // 期间又切了目录，丢弃这次绑定
+            p.adapter.setData(p.entries);
+            if (p.pendingScrollRestore != null) {
+                // 从压缩包退出：回到进入时的滚动位置（与路径成对记录，见 zipReturnScroll）
+                int[] sc = p.pendingScrollRestore;
+                p.pendingScrollRestore = null;
+                restoreScroll(p, sc);
+            } else if (dirChanged) {
+                // ⭐ 切换目录必须从顶部开始（用户明确要求）。
+                //
+                // 为什么要显式做：切换目录走 adapter.setData(p.entries)。
+                // RecyclerView 在数据变更后会保留原来的 LinearLayoutManager 锚点，
+                // 于是从第 N 行进去仍然停在第 N 行。
+                resetListToTop(p);
+            }
+            // SAF/虚拟层查询失败时提示真实错误（不再静默空列表）
+            if (p.entries.isEmpty() && p.lastResult.error != null
+                    && !p.lastResult.error.isEmpty()) {
+                UiKit.toast(ctx, p.lastResult.error);
+            }
+            // 入场动画只在「新建 surface」时播：冷启动后的首次加载。
+            if (p.staggerPending && !p.entries.isEmpty()) {
+                p.staggerPending = false;
+                playStaggerAnimation(p.list);
+            }
+            if (animateDir) playStaggerIn(p.list);
+        };
+        if (animateDir) {
+            playStaggerOut(p, bind);
+        } else {
+            bind.run();
         }
         if (p == active && pathText != null) {
             pathText.setText(displayPath(p.path));
@@ -3396,15 +3425,71 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    private void playDirTransition(final RecyclerView rv) {
-        if (rv == null) return;
-        if (animScale <= 0f) return;          // 用户关闭动画 / 无障碍减动效
-        rv.animate().cancel();
-        // 先快速淡出到 0.35（不是全透明，保留轮廓，避免"黑一下"的错觉）
-        rv.animate().alpha(0.35f).setDuration(ANIM_DIR_FADE_OUT)
-                .withEndAction(() ->
-                        rv.animate().alpha(1f).setDuration(ANIM_DIR_FADE_IN).start())
-                .start();
+    /**
+     * 切目录过渡 · 第一段：现有行依次向左滑出。
+     *
+     * <p>只动屏幕上可见的子项（最多 12 个），最多等待 12×18ms+140ms ≈ 360ms；
+     * 行数是固定的可见行数，不是目录大小，大目录也不会变慢。</p>
+     */
+    private void playStaggerOut(final Pane p, final Runnable then) {
+        if (p == null || p.list == null || then == null) { if (then != null) then.run(); return; }
+        final RecyclerView rv = p.list;
+        final int n = Math.min(rv.getChildCount(), 12);
+        final int w = rv.getWidth();
+        if (n == 0 || w <= 0) { then.run(); return; }
+        long total = 0;
+        for (int i = 0; i < n; i++) {
+            android.view.View c = rv.getChildAt(i);
+            if (c == null) continue;
+            long delay = i * 18L;
+            total = Math.max(total, delay);
+            c.animate().translationX(-w * 0.35f).alpha(0f)
+                    .setDuration(140).setStartDelay(delay).start();
+        }
+        rv.postDelayed(then, total + 150);
+    }
+
+    /** 切目录过渡 · 第二段：新行从右侧依次滑入 */
+    private void playStaggerIn(final RecyclerView rv) {
+        if (rv == null || animScale <= 0f) return;
+        rv.post(() -> {
+            try {
+                int n = Math.min(rv.getChildCount(), 12);
+                int w = rv.getWidth();
+                if (w <= 0) return;
+                for (int i = 0; i < n; i++) {
+                    android.view.View c = rv.getChildAt(i);
+                    if (c == null) continue;
+                    c.setTranslationX(w * 0.25f);
+                    c.setAlpha(0f);
+                    c.animate().translationX(0f).alpha(1f)
+                            .setDuration(160).setStartDelay(i * 18L).start();
+                }
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("playStaggerIn", t);
+            }
+        });
+    }
+
+    /** 把列表滚回记录的滚动位置（首项 + 偏移），下一帧再确认一次 */
+    private void restoreScroll(final Pane p, final int[] sc) {
+        if (p == null || p.list == null || sc == null) return;
+        try {
+            RecyclerView.LayoutManager lm = p.list.getLayoutManager();
+            if (lm instanceof androidx.recyclerview.widget.LinearLayoutManager) {
+                final androidx.recyclerview.widget.LinearLayoutManager l =
+                        (androidx.recyclerview.widget.LinearLayoutManager) lm;
+                l.scrollToPositionWithOffset(sc[0], sc[1]);
+                p.list.post(() -> {
+                    try {
+                        l.scrollToPositionWithOffset(sc[0], sc[1]);
+                    } catch (Throwable ignored) {
+                    }
+                });
+            }
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("restoreScroll", t);
+        }
     }
 
     /** 排序：文件夹优先，再按名称/大小/时间（名称走自然排序，file2 < file10） */
@@ -3839,7 +3924,7 @@ public class FileManagerModule extends HyVqModule {
      * 两个动画窗口重叠，观感是底部栏莫名闪一下。
      *
      * <p>翻目录属于「同一 surface 换数据」，底部栏的进出不该和内容过渡
-     * 抢时间窗口。直接切换完，剩下的过渡交给 {@link #playDirTransition}。</p>
+     * 抢时间窗口。直接切换完，剩下的过渡交给 {@link #playStaggerOut} / {@link #playStaggerIn}。</p>
      */
     private void exitMultiMode(boolean instant) {
         multiMode = false;
@@ -16758,12 +16843,32 @@ public class FileManagerModule extends HyVqModule {
         d.show();
     }
 
+    /** 记录当前窗格列表的滚动位置（首项位置 + 顶部偏移） */
+    private int[] captureScroll(Pane p) {
+        try {
+            if (p == null || p.list == null) return new int[]{0, 0};
+            androidx.recyclerview.widget.RecyclerView.LayoutManager lm = p.list.getLayoutManager();
+            if (lm instanceof androidx.recyclerview.widget.LinearLayoutManager) {
+                androidx.recyclerview.widget.LinearLayoutManager l =
+                        (androidx.recyclerview.widget.LinearLayoutManager) lm;
+                int pos = l.findFirstVisibleItemPosition();
+                android.view.View v = l.findViewByPosition(pos);
+                int off = v == null ? 0 : v.getTop();
+                return new int[]{Math.max(0, pos), off};
+            }
+        } catch (Throwable ignored) {
+        }
+        return new int[]{0, 0};
+    }
+
     private void enterZip(String zipPath) {
         // 记下「进入压缩包前」的位置。退出包根时要回到这里，
         // 而不是简单退回压缩包的物理父目录 —— 从搜索结果、最近文件、
         // 收藏、侧边栏跳转进来时，两者并不是同一个位置。
         if (active != null) {
+            // ⚠ 路径与滚动位置必须成对入栈：退出时两者一起恢复（见 zipReturnScroll 注释）
             active.zipReturnStack.push(active.path);
+            active.zipReturnScroll.push(captureScroll(active));
             active.fwdStack.clear();   // 新分支，清空前进栈
         }
         active.path = ArchivePaths.PREFIX_ZIP + zipPath + "/";
@@ -17127,6 +17232,7 @@ public class FileManagerModule extends HyVqModule {
                     // 嵌套包：同样记下来处（它可能是外层包的某个目录）
                     if (active != null) {
                         active.zipReturnStack.push(active.path);
+                        active.zipReturnScroll.push(captureScroll(active));
                         active.fwdStack.clear();
                     }
                     active.path = ArchivePaths.PREFIX_ZIP + fPath + "/";
