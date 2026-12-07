@@ -12,8 +12,10 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import com.aliya.hyfilemgr.R;
@@ -221,15 +223,62 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
     public FileListAdapter(Context context, List<FileEntry> entries,
                            Set<FileEntry> selected, Listener listener) {
         this.context = context;
-        this.entries = entries;
+        // 自己持有一份快照：调用方的 p.entries 是同一个 List 实例被 clear/add 复用，
+        // 不拷贝的话 DiffUtil 拿不到「旧数据」，永远算不出差异。
+        this.entries = entries == null ? new ArrayList<>() : new ArrayList<>(entries);
         this.selected = selected;
         this.listener = listener;
+        // 稳定 id 让 RecyclerView 在刷新时按 path 复用行，而不是按位置错配
+        setHasStableIds(true);
     }
 
-    /** 刷新数据源（主线程） */
+    @Override public long getItemId(int position) {
+        FileEntry e = entries.get(position);
+        return e.path == null ? position : e.path.hashCode();
+    }
+
+    /**
+     * 刷新数据源（主线程）。
+     *
+     * <p>用 DiffUtil 只通知真正变化的行：旧实现是 notifyDataSetChanged，
+     * 排序/刷新/删除时整表重绑 —— 表现就是列表闪一下、滚动位置跳回顶部。
+     * 超大目录（新旧合计 > 3000 项）仍走全量刷新：DiffUtil 的 O(n) 计算
+     * 在主线程上反而更慢，此时滚动位置本来也无意义。</p>
+     */
     public void setData(List<FileEntry> entries) {
-        this.entries = entries;
-        notifyDataSetChanged();
+        List<FileEntry> next = entries == null ? new ArrayList<>() : new ArrayList<>(entries);
+        final List<FileEntry> old = this.entries;
+        if (old == null || old.size() + next.size() > 3000) {
+            this.entries = next;
+            notifyDataSetChanged();
+            return;
+        }
+        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return old.size(); }
+            @Override public int getNewListSize() { return next.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                String a = old.get(o).path, b = next.get(n).path;
+                return a == null ? b == null : a.equals(b);
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                return sameContent(old.get(o), next.get(n));
+            }
+        }, false);
+        this.entries = next;
+        diff.dispatchUpdatesTo(this);
+    }
+
+    /** 行内容是否等价（用于 DiffUtil；只比较会画到界面上的字段） */
+    private static boolean sameContent(FileEntry a, FileEntry b) {
+        return a.type == b.type
+                && a.length == b.length
+                && a.lastModified == b.lastModified
+                && a.virtual == b.virtual
+                && a.parent == b.parent
+                && (a.subText == null ? b.subText == null : a.subText.equals(b.subText))
+                && (a.name == null ? b.name == null : a.name.equals(b.name))
+                && (a.packageName == null ? b.packageName == null
+                        : a.packageName.equals(b.packageName));
     }
 
     /**
@@ -405,7 +454,7 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         h.badge.setVisibility(e.virtual ? View.VISIBLE : View.GONE);
         h.itemView.setOnClickListener(v -> {
             if (multiMode) {
-                toggle(e, h.check);
+                toggle(e, h.check, h.getAbsoluteAdapterPosition());
             } else if (listener != null) {
                 listener.onClick(e);
             }
@@ -415,11 +464,11 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
             if (e.parent) return true;
             if (listener != null) {
                 if (!multiMode) listener.onLongClick(e, v);
-                else toggle(e, h.check);
+                else toggle(e, h.check, h.getAbsoluteAdapterPosition());
             }
             return true;
         });
-        h.check.setOnClickListener(v -> toggle(e, h.check));
+        h.check.setOnClickListener(v -> toggle(e, h.check, h.getAbsoluteAdapterPosition()));
     }
 
     /** 图标按类型区分：文件夹=ic_folder；文件按扩展名归 6 类（图片/视频/音频/文档/APK/压缩包） */
@@ -486,7 +535,7 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         return entries == null ? 0 : entries.size();
     }
 
-    private void toggle(FileEntry e, CheckBox check) {
+    private void toggle(FileEntry e, CheckBox check, int pos) {
         if (selected == null) return;
         // ".."强制条目不参与多选
         if (e.parent) return;
@@ -494,7 +543,8 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         else selected.add(e);
         check.setChecked(selected.contains(e));
         if (listener != null) listener.onSelectionChanged();
-        notifyItemRangeChanged(0, getItemCount());
+        // 只重绘这一行；整表重绑会在拖动框选时拖慢每一帧
+        notifyItemChanged(pos);
     }
 
     /** 构建行视图：勾选框 + 图标 + 名称/角标/副文本 */
