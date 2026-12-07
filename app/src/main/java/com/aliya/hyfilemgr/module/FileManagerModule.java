@@ -3315,7 +3315,7 @@ public class FileManagerModule extends HyVqModule {
         // 结构说明（改这里前先读完）：
         // ① 切换目录时先播「旧行依次退场」，动画结束再 setData 绑新数据、
         //    播「新行依次滑入」—— 顺序反了会看到旧数据闪一下再滑走。
-        //    方向由路径深度决定：变深 = 进入（左→右），变浅 = 返回（右→左）。
+        //    方向由路径深度决定：变深 = 进入（内容从右推入），变浅 = 返回（从左推入）。
         // ② 绑定必须在动画回调里做，且要校验 loadSeq：用户连续点目录时，
         //    旧回调不能把旧数据盖回去。
         final boolean animateDir = dirChanged && animScale > 0f
@@ -3469,9 +3469,9 @@ public class FileManagerModule extends HyVqModule {
         final int n = Math.min(rv.getChildCount(), 12);
         final int w = rv.getWidth();
         if (n == 0 || w <= 0) { then.run(); return; }
-        // 进入目录：旧行向右退场（内容整体从左往右推进）
-        // 退出目录：旧行向左退场（内容整体从右往左推进）
-        final float outX = forward ? w * 0.35f : -w * 0.35f;
+        // 进入目录：旧行向左退场（新内容从右侧推入）
+        // 退出目录：旧行向右退场（回到的目录从左侧推入）
+        final float outX = forward ? -w * 0.35f : w * 0.35f;
         long total = 0;
         for (int i = 0; i < n; i++) {
             android.view.View c = rv.getChildAt(i);
@@ -3487,8 +3487,8 @@ public class FileManagerModule extends HyVqModule {
     /**
      * 切目录过渡 · 第二段：新行依次滑入。
      *
-     * @param forward true = 进入目录（新行从左滑入，向右归位）；
-     *                false = 退出目录（新行从右滑入，向左归位）
+     * @param forward true = 进入目录（新行从右滑入，向左归位）；
+     *                false = 退出目录（新行从左滑入，向右归位）
      */
     private void playStaggerIn(final RecyclerView rv, final boolean forward) {
         if (rv == null || animScale <= 0f) return;
@@ -3497,7 +3497,7 @@ public class FileManagerModule extends HyVqModule {
                 int n = Math.min(rv.getChildCount(), 12);
                 int w = rv.getWidth();
                 if (w <= 0) return;
-                final float inX = forward ? -w * 0.25f : w * 0.25f;
+                final float inX = forward ? w * 0.25f : -w * 0.25f;
                 for (int i = 0; i < n; i++) {
                     android.view.View c = rv.getChildAt(i);
                     if (c == null) continue;
