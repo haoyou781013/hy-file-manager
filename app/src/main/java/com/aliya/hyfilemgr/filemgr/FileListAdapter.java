@@ -361,40 +361,14 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         if (h.check != null) h.check.setChecked(checked);
     }
 
-    /** 切目录「进入动画」进行中：新绑定的行直接带上起点偏移，避免先闪一帧 */
-    private volatile boolean enterPending;
-    private volatile float enterStartX;
-
-    /** 开始进入动画：之后绑定的行都会带上这个横向起点偏移 */
-    public void beginEnterAnimation(float startX) {
-        enterStartX = startX;
-        enterPending = true;
-    }
-
-    /** 结束进入动画：后续绑定恢复正常归零 */
-    public void endEnterAnimation() {
-        enterPending = false;
-    }
-
     @Override
     public void onBindViewHolder(VH h, int position) {
         FileEntry e = entries.get(position);
-        // ⚠ 行视图会被回收复用：切换目录的错峰动画给旧行设过 translationX / alpha，
-        // 若动画被打断（快速连点目录、滚动回收），残留值会带到复用后的新行上 ——
-        // 表现就是某些行整体偏移、左边留一块空白。
-        //
-        // 绑定时就决定初始状态：
-        //  · 正在播「进入动画」→ 直接带上起点偏移/透明，由动画接走，
-        //    这样新数据不会先在最终位置闪一帧再被挪走；
-        //  · 其它情况 → 归零，兜住一切残留。
+        // ⚠ 行视图会被回收复用：残留的 translationX / alpha 会带到复用后的新行上。
+        // 过渡动画由 SlideItemAnimator 驱动，绑定这里只负责把状态归零兜底。
         h.itemView.animate().cancel();
-        if (enterPending) {
-            h.itemView.setTranslationX(enterStartX);
-            h.itemView.setAlpha(0f);
-        } else {
-            h.itemView.setTranslationX(0f);
-            h.itemView.setAlpha(1f);
-        }
+        h.itemView.setTranslationX(0f);
+        h.itemView.setAlpha(1f);
         h.name.setText(e.name);
         h.sub.setText(buildSub(e));
         boolean checked = selected != null && selected.contains(e);
