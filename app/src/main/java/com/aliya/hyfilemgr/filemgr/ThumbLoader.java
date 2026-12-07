@@ -81,7 +81,7 @@ public final class ThumbLoader {
     private static final AtomicInteger COUNTER = new AtomicInteger();
 
     /** 缩略图生成算法版本；改变图标/裁剪方式时 +1 即可让旧缓存失效 */
-    private static final int THUMB_VERSION = 2;
+    private static final int THUMB_VERSION = 3;
 
     private static final ExecutorService POOL =
             Executors.newFixedThreadPool(3, r -> {
@@ -256,12 +256,12 @@ public final class ThumbLoader {
             if (low.endsWith(".ico")) {
                 com.aliya.hyfilemgr.icon.IcoDecoder.Result r =
                         com.aliya.hyfilemgr.icon.IcoDecoder.decode(realPath, TARGET_PX * 2);
-                return r == null ? null : scaleTo(r.bitmap, TARGET_PX);
+                return r == null ? null : fitIcon(r.bitmap, false);
             }
             // ② Windows PE（exe/dll/mun/cpl）：从 .rsrc 节提取图标
             if (com.aliya.hyfilemgr.icon.PeIconExtractor.supports(low)) {
                 Bitmap bm = com.aliya.hyfilemgr.icon.PeIconExtractor.extractIcon(realPath, TARGET_PX * 2);
-                return bm == null ? null : scaleTo(bm, TARGET_PX);
+                return bm == null ? null : fitIcon(bm, false);
             }
             if (isImage(low)) return decodeImage(realPath);
             if (isVideo(low)) return decodeVideo(realPath);
@@ -269,12 +269,59 @@ public final class ThumbLoader {
                 Bitmap bm = decodeApk(realPath);
                 if (bm == null) bm = decodeApkDirect(realPath);
                 // APK 图标裁成圆形：与系统桌面/应用列表的观感一致
-                return bm == null ? null : circleMask(bm);
+                return bm == null ? null : fitIcon(bm, true);
             }
         } catch (Throwable ignored) {
             // 解码失败静默（列表里保留类型图标即可，不弹错误打扰）
         }
         return null;
+    }
+
+    /**
+     * 图标统一适配：缩到目标尺寸 → 裁掉透明边 → 再补回目标尺寸 → 可选裁圆。
+     *
+     * <p><b>为什么必须裁透明边</b>：APK 的 adaptive icon、部分 PE/ICO 图标
+     * 四周自带一大圈透明 padding，直接画出来时内容只占约七成，
+     * 和「图形基本铺满」的文件夹图标并排看就明显偏小。</p>
+     */
+    private static Bitmap fitIcon(Bitmap src, boolean circle) {
+        if (src == null) return null;
+        Bitmap s = scaleTo(src, TARGET_PX);
+        Bitmap t = trimTransparent(s);
+        if (t != s) s = t;
+        Bitmap r = scaleTo(s, TARGET_PX);   // 裁边后可能小于目标，补回去
+        return circle ? circleMask(r) : r;
+    }
+
+    /** 裁掉四周全透明像素；全透明或无裁剪时返回原图 */
+    private static Bitmap trimTransparent(Bitmap src) {
+        if (src == null || src.isRecycled()) return src;
+        try {
+            final int w = src.getWidth(), h = src.getHeight();
+            int left = w, top = h, right = -1, bottom = -1;
+            final int threshold = 16;   // alpha 阈值：低于它的算透明
+            int[] row = new int[w];
+            for (int y = 0; y < h; y++) {
+                src.getPixels(row, 0, w, 0, y, w, 1);
+                for (int x = 0; x < w; x++) {
+                    int a = (row[x] >>> 24);
+                    if (a > threshold) {
+                        if (x < left) left = x;
+                        if (x > right) right = x;
+                        if (y < top) top = y;
+                        if (y > bottom) bottom = y;
+                    }
+                }
+            }
+            if (right < 0 || bottom < 0) return src;   // 全透明
+            if (left == 0 && top == 0 && right == w - 1 && bottom == h - 1) return src;
+            Bitmap out = Bitmap.createBitmap(src, left, top,
+                    right - left + 1, bottom - top + 1);
+            if (out != src) src.recycle();
+            return out;
+        } catch (Throwable t) {
+            return src;
+        }
     }
 
     /**
