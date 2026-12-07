@@ -3423,27 +3423,21 @@ public class FileManagerModule extends HyVqModule {
         final RecyclerView rv = p.list;
         rv.animate().cancel();
         final int w = rv.getWidth() > 0 ? rv.getWidth() : dp(360);
-        rv.setPivotX(w / 2f);
-        rv.setPivotY(rv.getHeight() > 0 ? rv.getHeight() / 2f : dp(300));
-        rv.setTranslationX((forward ? 1f : -1f) * w * 0.14f);
-        // 轻微放大：抵消平移留下的空白条（只平移会露出一条背景）
-        rv.setScaleX(1.06f);
-        rv.setScaleY(1.06f);
-        rv.setAlpha(0.72f);
+        // 只平移 + 轻度透明。**不要缩放**：整块缩放会让文字/缩略图按位图拉伸
+        // （发虚），动画结束回到 1 时突然变清晰，看起来就是「结束后闪一下」。
+        rv.setTranslationX((forward ? 1f : -1f) * w * 0.12f);
+        rv.setAlpha(0.86f);
     }
 
     private void runPaneSlide(final Pane p) {
         final RecyclerView rv = p.list;
         rv.animate()
                 .translationX(0f)
-                .scaleX(1f)
-                .scaleY(1f)
                 .alpha(1f)
-                .setDuration(200)
+                .setDuration(180)
                 .setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
                 .withEndAction(() -> {
-                    rv.setScaleX(1f);
-                    rv.setScaleY(1f);
+                    // 结束时状态已到目标值，这里只做幂等兜底，不产生视觉变化
                     rv.setTranslationX(0f);
                     rv.setAlpha(1f);
                 })
