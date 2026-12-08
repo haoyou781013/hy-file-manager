@@ -16423,49 +16423,138 @@ public class FileManagerModule extends HyVqModule {
             }
             dialog.dismiss();
             final String root = active.path;
-            UiKit.toast(ctx, "正在搜索…");
-            final boolean scanSub = subdirs.isChecked();
-            runReadTask(() -> {
-                final List<FileEntry> results = new ArrayList<>();
-                searchRecursive(new File(root), kw, results, scanSub, true);
-                handler.post(() -> showSearchResults(kw, results));
-            });
+            startSearchWithProgress(root, kw, subdirs.isChecked());
         }));
         dialog.show();
     }
 
+    /** 搜索进度回调（后台线程调用，调用方自行节流/切主线程） */
+    private interface SearchProgress {
+        void onProgress(int scannedThisDir, int hits, String dir);
+    }
+
     /**
-     * 递归搜索。
+     * 零宽别名递归搜索。
      *
-     * <p>旧实现无条件跳过 `.` 开头的目录和整个 `Android` 目录，导致
-     * `.FCL/.minecraft/`、`Android/data/…` 里的文件永远搜不到（MT 能搜到）。
-     * 现在改为参数控制：</p>
+     * <p>受限目录（Android/data、obb、media）的真实路径会被 FUSE 按字符串拦截，
+     * {@code listFiles()} 恒为 null —— 之前这些目录里的文件永远搜不到。
+     * 这里对读取路径过一遍 {@link com.aliya.hyfilemgr.access.PathAlias#io(String)}
+     * （插入零宽字符绕过字符串匹配），而**展示与结果里始终用真实路径**。</p>
      *
-     * @param subdirs      是否递归子目录（关掉只搜当前目录）
-     * @param includeAll   是否进入隐藏目录与 Android 目录
-     *                     （无权限时 listFiles() 返回 null，自动跳过）
+     * @param realDir       真实路径（结果与 UI 用）
+     * @param ioDir         读取用路径（受限目录已插入零宽字符）
+     * @param subdirs       是否递归子目录
+     * @param includeHidden 是否进入隐藏目录
+     * @param cancelled     取消标志（长度 1 的数组，后台线程读）
      */
-    private void searchRecursive(File dir, String kw, List<FileEntry> out,
-                                 boolean subdirs, boolean includeAll) {
-        if (out.size() >= 500) return;
-        File[] fs = dir.listFiles();
+    private void searchRecursiveAliased(String realDir, String ioDir, String kw,
+                                        List<FileEntry> out, boolean subdirs,
+                                        boolean includeHidden, boolean[] cancelled,
+                                        SearchProgress progress) {
+        if (cancelled[0] || out.size() >= 500) return;
+        File[] fs = new File(ioDir).listFiles();
         if (fs == null) return;
         String lowerKw = kw.toLowerCase(Locale.getDefault());
+        int scanned = 0;
         for (File f : fs) {
-            String n = f.getName();
-            String lower = n.toLowerCase(Locale.getDefault());
-            if (!f.isDirectory()) {
-                if (lower.contains(lowerKw)) {
-                    out.add(FileEntry.file(f.getAbsolutePath(), f.length(), f.lastModified()));
-                    if (out.size() >= 500) return;
+            if (cancelled[0] || out.size() >= 500) return;
+            String name = f.getName();
+            String realChild = realDir.endsWith("/") ? realDir + name : realDir + "/" + name;
+            if (f.isDirectory()) {
+                if (!subdirs) continue;
+                if (!includeHidden && name.startsWith(".")) continue;
+                if (isSymlink(f)) continue;   // 环形链接会把搜索带进死循环
+                searchRecursiveAliased(realChild, com.aliya.hyfilemgr.access.PathAlias.io(realChild), kw,
+                        out, true, includeHidden, cancelled, progress);
+            } else {
+                scanned++;
+                if (name.toLowerCase(Locale.getDefault()).contains(lowerKw)) {
+                    out.add(FileEntry.file(realChild, f.length(), f.lastModified()));
                 }
-                continue;
             }
-            if (!subdirs) continue;              // 不递归：只看当前目录里的文件
-            if (!includeAll && (n.startsWith(".") || n.equals("Android"))) continue;
-            if (isSymlink(f)) continue;          // 防止环形链接把搜索带进死循环
-            searchRecursive(f, kw, out, true, includeAll);
         }
+        if (progress != null) progress.onProgress(scanned, out.size(), realDir);
+    }
+
+    /**
+     * 带进度弹窗的搜索（替代原来的「正在搜索…」Toast）。
+     *
+     * <p>递归前不知道总文件数，所以用不确定进度条 + 实时计数：
+     * 「已扫描 N 个文件 · 找到 M 项」+ 当前目录；可随时取消。</p>
+     */
+    private void startSearchWithProgress(final String root, final String kw,
+                                         final boolean scanSub) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(UiKit.sectionHeader(ctx, "正在搜索“" + kw + "”"));
+
+        final android.widget.ProgressBar bar = new android.widget.ProgressBar(
+                ctx, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        box.addView(bar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(6)));
+
+        final TextView stats = new TextView(ctx);
+        stats.setText("已扫描 0 个文件 · 找到 0 项");
+        stats.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        stats.setTextColor(UiKit.color(ctx,
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        stats.setPadding(0, dp(8), 0, dp(2));
+        box.addView(stats);
+
+        final TextView dirTv = new TextView(ctx);
+        dirTv.setText("准备中…");
+        dirTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        dirTv.setSingleLine(true);
+        dirTv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        dirTv.setTextColor(UiKit.color(ctx,
+                com.google.android.material.R.attr.colorOutline));
+        box.addView(dirTv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout btns = new LinearLayout(ctx);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.END);
+        box.addView(btns);
+
+        final android.app.Dialog dialog = UiKit.glassDialog(ctx, box);
+        final boolean[] cancelled = {false};
+        final int[] totalScanned = {0};
+        final long[] lastUpdate = {0};
+
+        btns.addView(textButton("取消", v -> {
+            cancelled[0] = true;
+            dialog.dismiss();
+            UiKit.toast(ctx, "已取消搜索");
+        }));
+        // 返回键/点外部也算取消，否则后台还会继续扫
+        dialog.setOnCancelListener(d -> cancelled[0] = true);
+        dialog.show();
+
+        runReadTask(() -> {
+            final List<FileEntry> results = new ArrayList<>();
+            final String ioRoot = com.aliya.hyfilemgr.access.PathAlias.io(root);
+            final SearchProgress p = (scanned, hits, dir) -> {
+                totalScanned[0] += scanned;
+                long now = System.currentTimeMillis();
+                if (now - lastUpdate[0] < 120) return;   // 节流：UI 每 120ms 刷一次
+                lastUpdate[0] = now;
+                final int s = totalScanned[0];
+                final int h = hits;
+                final String d = dir;
+                handler.post(() -> {
+                    if (cancelled[0]) return;
+                    stats.setText("已扫描 " + s + " 个文件 · 找到 " + h + " 项");
+                    dirTv.setText(displayPath(d));
+                });
+            };
+            searchRecursiveAliased(root, ioRoot, kw, results, scanSub, true,
+                    cancelled, p);
+            handler.post(() -> {
+                if (dialog.isShowing()) dialog.dismiss();
+                if (!cancelled[0]) showSearchResults(kw, results);
+            });
+        });
     }
 
     /** 搜索结果对话框：点击目录跳转进入、点击文件系统打开 */
