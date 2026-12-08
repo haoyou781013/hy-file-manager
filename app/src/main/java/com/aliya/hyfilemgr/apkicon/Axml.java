@@ -17,7 +17,6 @@ import java.util.List;
 final class Axml {
 
     private static final int CHUNK_STRING_POOL = 0x0001;
-    private static final int CHUNK_RESOURCE_MAP = 0x0180;
     private static final int CHUNK_START_ELEMENT = 0x0102;
     /** 属性值类型：字面字符串 */
     private static final int TYPE_STRING = 0x03;

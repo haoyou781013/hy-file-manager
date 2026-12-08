@@ -44,8 +44,6 @@ public final class GestureController {
     /** 屏幕边缘禁用横向 seek 的宽度（dp）。避让系统手势导航。 */
     private static final int EDGE_GUARD_DP = 16;
 
-    /** 双击分区：左/右各占 1/3，中间留给暂停 */
-    private static final float ZONE_SPLIT = 1f / 3f;
 
     private final Context context;
     private final GestureSink sink;

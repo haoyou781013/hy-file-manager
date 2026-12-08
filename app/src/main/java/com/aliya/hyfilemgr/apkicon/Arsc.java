@@ -25,7 +25,6 @@ import java.util.List;
 final class Arsc {
 
     private static final int CHUNK_STRING_POOL = 0x0001;
-    private static final int CHUNK_TABLE = 0x0002;
     private static final int CHUNK_PACKAGE = 0x0200;
     private static final int CHUNK_TYPE = 0x0201;
     private static final int TYPE_STRING = 0x03;

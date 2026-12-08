@@ -803,22 +803,6 @@ public final class UiKit {
         return 0;
     }
 
-    /**
-     * 状态栏当前颜色：取 Activity 窗口实际设置的值。
-     *
-     * <p>注意：本项目主界面把状态栏设为**透明**（背景图铺到状态栏后面），
-     * 此时 {@code getStatusBarColor()} 返回 0（透明）。透明填充等于没填，
-     * 所以透明时退到主题的 surfaceContainer —— 与弹窗自身顶栏底色一致，
-     * 视觉上不会突兀。</p>
-     */
-    private static int statusBarColorOf(android.app.Activity activity, Context context) {
-        try {
-            int c = activity.getWindow().getStatusBarColor();
-            if ((c >>> 24) != 0) return c;   // 非全透明才用
-        } catch (Throwable ignored) { }
-        // 透明状态栏：用主题卡片色兜底，模糊后会与下方内容自然过渡
-        return color(context, com.google.android.material.R.attr.colorSurfaceContainer);
-    }
 
     /**
      * 用 PixelCopy 抓取窗口真实像素（含状态栏、系统栏与所有合成图层）。

@@ -260,8 +260,6 @@ public class FileManagerModule extends HyVqModule {
 
     /** 编辑器：回车自动缩进（可在「编辑器设置」中关闭） */
     private boolean editorAutoIndent = true;
-    /** 编辑器：Tab / 一级缩进宽度（空格数） */
-    private int editorTabWidth = 4;
     private TextView editorStat = null;
     private TextView editorHeader = null;
     private LinearLayout editorTabBar = null;
@@ -561,18 +559,6 @@ public class FileManagerModule extends HyVqModule {
     /** stagger 总延迟上限：官方 >400ms 被感知为慢，收敛到 150ms */
     private static final int ANIM_STAGGER_MAX_DELAY = 150;
     /**
-     * 切换目录时的整体交叉淡化时长。
-     *
-     * <p>与 stagger（逐项错峰入场）是<b>两件事</b>：
-     * stagger 用于「首次进入/空目录变出内容」这类新表面；
-     * 而翻目录只是同一块列表换了数据，官方不建议逐项错峰，
-     * 但也绝不等于「硬切」。用整体淡出→淡入把硬切变得有过渡。</p>
-     *
-     * <p>取 short4 = 200ms 的一半各占（出 90 / 入 140），
-     * 总感知约 200ms，符合 Material「transition ≤300ms」的约束。</p>
-     */
-    private static final int ANIM_DIR_FADE_OUT = 90;
-    /**
      * 内容区整页切换的过渡规格，对齐 AiCode 的 PageMotion（Material shared axis X）。
      *
      * <p>两页**同向**横移容器宽的 25%：退场快速淡出(90ms)，入场延迟 60ms 再淡入(200ms)。
@@ -599,7 +585,6 @@ public class FileManagerModule extends HyVqModule {
     private static final int BOTTOM_NAV_HEIGHT = 48;
     /** 列表底部额外留白 = 功能栏高度 + 底边距 + 一点余量，保证最后一项能完整露出来 */
     private static final int BOTTOM_NAV_RESERVE = 62;
-    private static final int ANIM_DIR_FADE_IN = 140;
 
     /**
      * 系统动画缩放倍率（设置 → 无障碍/开发者选项 的「动画时长缩放」）。
@@ -787,8 +772,6 @@ public class FileManagerModule extends HyVqModule {
     private FrameLayout topBarCenterSlot;
     private View topBarCrumbView;
     private View topBarFileActions;
-    /** 曾经授权成功过的标记：决定启动时是"静默探测"还是"什么都不做"（避免每次冷启动弹授权窗） */
-    private static final String PREF_ROOT_EVER = "root_ever_granted";
     private LinearLayout clipBar, opBar;
     /** 粘贴进行中：防止连点两次在裸线程里并发写同一目标 */
     private volatile boolean pasting;
@@ -1396,26 +1379,11 @@ public class FileManagerModule extends HyVqModule {
     // 本机实测基线（Android 16 / Magisk + susfs4ksu，2026-09）：
     //  · su = /system/bin/su；su -c 单次约 19ms（授权已记住）→ 一命令一进程足够快
     //  · su 会话域 u:r:magisk:s0，可读 /data/data 等 App 私有目录
-    //  · root 建在 App 私有目录的文件缺 SELinux categories，必须 restorecon（见 RootFs.relayToCache）
+    //  · root 建在 App 私有目录的文件缺 SELinux categories，需要 restorecon ——
+    //    该中转目前未实现（RootFs 只有列目录/删除/新建/重命名）
     //  · /system 是 system-as-root（非独立挂载点）+ erofs 只读 → remount 如实报错，不假装成功
     // ════════════════════════════════════════════════════════════════
 
-    /** 面板内小标题（比 sectionHeader 更轻） */
-    private TextView subHeader(String text) {
-        TextView tv = new TextView(ctx);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        tv.setTypeface(null, android.graphics.Typeface.BOLD);
-        tv.setTextColor(UiKit.color(ctx,
-                com.google.android.material.R.attr.colorPrimary));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(10);
-        lp.bottomMargin = dp(2);
-        lp.leftMargin = dp(4);
-        tv.setLayoutParams(lp);
-        return tv;
-    }
 
 
 
@@ -2371,8 +2339,6 @@ public class FileManagerModule extends HyVqModule {
     private LinearLayout syncBtn;
     /** 同步按钮的交换图标（重绘后只保留一个） */
     private ImageView syncIcon;
-    /** 底部导航 Tab 视图列表（更新选中高亮用） */
-    private final List<View> navTabs = new ArrayList<>();
     /** FAB 悬浮新建按钮 */
     private ImageView fabNew;
 
@@ -4867,8 +4833,6 @@ public class FileManagerModule extends HyVqModule {
 
     // ══════════ 相册浏览页 ══════════
 
-    /** 相册扫描路径持久化键（换行分隔） */
-    private static final String PREF_GALLERY_PATHS = "gallery_scan_paths";
     /** 相册页视图（与 settingsEmbedView 同级，动态创建） */
     private LinearLayout galleryEmbedView;
     /** 网格内容容器（切扫描路径/重新扫描时重建） */
@@ -4878,14 +4842,6 @@ public class FileManagerModule extends HyVqModule {
     /** 网格当前展示的目录（点图进查看器时传图集用） */
     private String galleryCurDir;
 
-    /** 默认扫描路径（存在才进列表；首次启动初始化用） */
-    private static String[] defaultGalleryPaths() {
-        String root = android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
-        return new String[]{
-                root + "/DCIM/Camera", root + "/DCIM",
-                root + "/Pictures", root + "/Pictures/Screenshots",
-                root + "/Download"};
-    }
 
     /**
      * 读扫描路径。
@@ -4902,16 +4858,6 @@ public class FileManagerModule extends HyVqModule {
                 com.aliya.hyfilemgr.gallery.GalleryPaths.load(ctx));
     }
 
-    /**
-     * 落盘扫描路径。
-     *
-     * <p>同样委托给 GalleryPaths。注意入参用的是内存里的
-     * {@link #galleryScanPaths}，为 null 时不做任何事（与旧行为一致）。</p>
-     */
-    private void saveGalleryPaths() {
-        if (galleryScanPaths == null) return;
-        com.aliya.hyfilemgr.gallery.GalleryPaths.save(ctx, galleryScanPaths);
-    }
 
     /** 侧边栏/设置页入口：打开相册页（首个扫描路径） */
     private void openGallery() {
@@ -5250,21 +5196,12 @@ public class FileManagerModule extends HyVqModule {
 
     /** 自动隐藏延迟的可选档位（毫秒） */
     private static final int[] HIDE_DELAY_OPTIONS = {1500, 3000, 5000, 10000};
-    private static final String[] HIDE_DELAY_LABELS = {
-            "1.5 秒", "3 秒（默认）", "5 秒", "10 秒"
-    };
 
     /** 双击跳转的可选档位（毫秒） */
     private static final int[] DOUBLE_TAP_OPTIONS = {5000, 10000, 15000, 30000};
-    private static final String[] DOUBLE_TAP_LABELS = {
-            "5 秒", "10 秒（默认）", "15 秒", "30 秒"
-    };
 
     /** 长按倍速的可选档位 */
     private static final float[] LONG_PRESS_OPTIONS = {1.5f, 2.0f, 2.5f, 3.0f};
-    private static final String[] LONG_PRESS_LABELS = {
-            "1.5×", "2×（默认）", "2.5×", "3×"
-    };
 
     /**
      * 视频播放器设置页。
@@ -8514,10 +8451,6 @@ public class FileManagerModule extends HyVqModule {
         showInSettingsDialog("", this::buildSettingsRoot, false);
     }
 
-    /** 薄包装：以独立弹窗打开（保持既有调用点兼容） */
-    private void showPermissionManager() {
-        showInSettingsDialog("权限管理", this::buildPermissionManager);
-    }
 
     private void showFileSettings() {
         showInSettingsDialog("文件管理", this::buildFileSettings);
@@ -14759,76 +14692,7 @@ public class FileManagerModule extends HyVqModule {
     }
 
 
-    /**
-     * 网格列数：固定 4 列（HY_VQ beta.10 同款）。
-     *
-     * <p>不随屏幕方向变化，也不按可用宽度降列。竖屏下每格约 1/4 弹窗宽度，
-     * 文案按此宽度裁短（见 showItemMenu / showOpenWithDialog 的 items）。</p>
-     */
-    private int openGridColumns() {
-        return 4;
-    }
 
-    private void addOpenRow(LinearLayout parent, final android.app.Dialog dialog,
-                            int iconRes, String title, String desc, boolean enabled,
-                            final Runnable action) {
-        int onSurface = UiKit.color(ctx,
-                com.google.android.material.R.attr.colorOnSurface);
-        int variant = UiKit.color(ctx,
-                com.google.android.material.R.attr.colorOnSurfaceVariant);
-        int primary = UiKit.color(ctx,
-                com.google.android.material.R.attr.colorPrimary);
-
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(10), dp(10), dp(10));
-        if (enabled) {
-            row.setBackground(UiKit.rounded(ctx, 14,
-                    UiKit.color(ctx,
-                            com.google.android.material.R.attr.colorSurfaceContainerLow),
-                    UiKit.color(ctx,
-                            com.google.android.material.R.attr.colorOutlineVariant)));
-        }
-
-        ImageView ic = new ImageView(ctx);
-        ic.setImageResource(iconRes);
-        int isz = dp(24);
-        ic.setLayoutParams(new LinearLayout.LayoutParams(isz, isz));
-        ic.setColorFilter(enabled ? primary : variant);
-        ic.setAlpha(enabled ? 1f : 0.3f);
-        row.addView(ic);
-
-        LinearLayout col = new LinearLayout(ctx);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(12), 0, 0, 0);
-        TextView t1 = new TextView(ctx);
-        t1.setText(title);
-        t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        t1.setTextColor(enabled ? onSurface : variant);
-        t1.setAlpha(enabled ? 1f : 0.45f);
-        TextView t2 = new TextView(ctx);
-        t2.setText(enabled ? desc : desc + " · 不适用于此文件");
-        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        t2.setTextColor(variant);
-        t2.setAlpha(enabled ? 1f : 0.45f);
-        col.addView(t1);
-        col.addView(t2);
-        row.addView(col, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(6);
-        parent.addView(row, lp);
-
-        if (enabled) {
-            row.setOnClickListener(v -> {
-                dialog.dismiss();
-                action.run();
-            });
-        }
-    }
 
     // ══════════ 内置打开方式：解锁版（不加格式限制，失败返回错误信息）══════════
 
@@ -15908,19 +15772,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /** 解压指定压缩包（复用既有解压流程） */
-    private void unzipByName(String pathOrUri, String name, boolean isUri) {
-        try {
-            File f = isUri ? null : AccessRouter.fileOf(pathOrUri);
-            if (f == null || !f.exists()) {
-                UiKit.toast(ctx, "SAF 文件暂不支持直接解压，请先复制到本地");
-                return;
-            }
-            extractZip(FileEntry.file(f.getAbsolutePath(), f.length(), f.lastModified()));
-        } catch (Throwable t) {
-            UiKit.alert(ctx, "解压失败：" + t.getMessage());
-        }
-    }
 
     /** 安装 APK（复用系统安装器） */
     private void installApkByName(String pathOrUri, String name, boolean isUri) {
@@ -15959,39 +15810,6 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
-    /**
-     * 判断 cacheDir 里的更新包是否**完整可用**。
-     *
-     * <p><b>为什么要校验而不能只看文件存在</b>：`cacheDir` 是系统随时可回收的目录，
-     * 下载中途崩溃/被「存储管理 → 清理缓存」都会留下半截文件。
-     * 半截 APK 交给系统安装器会得到「解析包时出现问题」这种毫无信息量的报错。</p>
-     *
-     * <p>校验三条：</p>
-     * <ol>
-     *   <li>能解析出包信息（说明 ZIP 结构完整、AndroidManifest 可读）；</li>
-     *   <li>包名与本 App 一致（防止下错文件）；</li>
-     *   <li>versionCode 与目标版本一致（防止拿到旧包的残留）。</li>
-     * </ol>
-     *
-     * <p>不做签名校验：本 App 自签名、更新包来源固定，且 `apksigner` 的
-     * 校验逻辑要引额外依赖。真正安装时系统会拦签名不符的包。</p>
-     */
-    private boolean isCompleteApk(java.io.File apk, String expectedVer) {
-        if (apk == null || !apk.isFile() || apk.length() < 1024) return false;
-        try {
-            android.content.pm.PackageManager pm = ctx.getPackageManager();
-            android.content.pm.PackageInfo pi = pm.getPackageArchiveInfo(
-                    apk.getAbsolutePath(), 0);
-            if (pi == null) return false;                       // ZIP 结构坏 / 不是 APK
-            if (!ctx.getPackageName().equals(pi.packageName)) return false;
-            // expectedVer 是字符串版本号，getPackageArchiveInfo 给的是 versionName，
-            // 直接比 versionName 即可（发版时两者一致，preflight 也校验这一点）
-            return expectedVer == null || expectedVer.equals(pi.versionName);
-        } catch (Throwable t) {
-            android.util.Log.w("HyUpdate", "校验更新包失败 " + apk, t);
-            return false;
-        }
-    }
 
     /**
      * 是否已允许「安装未知应用」。

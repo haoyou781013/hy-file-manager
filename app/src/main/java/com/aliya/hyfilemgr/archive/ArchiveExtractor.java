@@ -826,28 +826,6 @@ public final class ArchiveExtractor {
         }
     }
 
-    /**
-     * 判断异常是否像「UTF-8 解 GBK 名」导致的乱码。
-     *
-     * <p>commons-compress 遇到非法 UTF-8 字节序列会抛
-     * IllegalArgumentException / ZipException，消息里通常含
-     * "invalid"/"malformed"/"character"。此时值得用 GBK 再试一次。</p>
-     */
-    private static boolean looksLikeGarbled(Throwable t) {
-        for (Throwable cur = t; cur != null; cur = cur.getCause()) {
-            String msg = cur.getMessage();
-            if (msg == null) continue;
-            String lower = msg.toLowerCase(java.util.Locale.ROOT);
-            if (lower.contains("utf")
-                    || lower.contains("invalid")
-                    || lower.contains("malformed")
-                    || lower.contains("character")
-                    || lower.contains("charset")) {
-                return true;
-            }
-        }
-        return false;
-    }
 
     /**
      * 解压配额守卫：防止 zip bomb（高压缩比 + 巨量条目）。
