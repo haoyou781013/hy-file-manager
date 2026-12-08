@@ -301,6 +301,8 @@ public class FileManagerModule extends HyVqModule {
     private static final String PREF_UPDATE_LAST_ASKED = "update_last_asked";
     private static final String PREF_SORT_MODE = "sort_mode";
     private static final String PREF_SHOW_HIDDEN = "show_hidden";
+    /** 搜索是否递归子目录（全局默认；搜索弹窗里的勾选只对当次生效） */
+    private static final String PREF_SEARCH_SUBDIRS = "search_subdirs";
     private static final String PREF_DPI = "ui_dpi";
     private static final String PREF_DENSITY = "list_density";
     /** 界面主题：0=默认，1=工业风格 */
@@ -550,10 +552,10 @@ public class FileManagerModule extends HyVqModule {
     private static final int ANIM_STAGGER_ITEM = 90;
     /** stagger 相邻间隔：官方上限 20ms，取 12ms 留余量 */
     /** 列表项动画时长（DefaultItemAnimator；Material 3 duration token） */
-    private static final int ANIM_ITEM_ADD = 150;
-    private static final int ANIM_ITEM_REMOVE = 150;
-    private static final int ANIM_ITEM_MOVE = 150;
-    private static final int ANIM_ITEM_CHANGE = 100;
+    private static final int ANIM_ITEM_ADD = 110;
+    private static final int ANIM_ITEM_REMOVE = 110;
+    private static final int ANIM_ITEM_MOVE = 110;
+    private static final int ANIM_ITEM_CHANGE = 80;
 
     private static final int ANIM_STAGGER_STEP = 12;
     /** stagger 总延迟上限：官方 >400ms 被感知为慢，收敛到 150ms */
@@ -10763,6 +10765,17 @@ public class FileManagerModule extends HyVqModule {
                     UiKit.toast(ctx, showHidden ? "已显示隐藏文件" : "已隐藏 . 开头文件");
                 });
 
+        final boolean searchSub = fmPrefs().getBoolean(PREF_SEARCH_SUBDIRS, true);
+        addInfoRow(box, "搜索扫描子目录",
+                searchSub ? "已开启 · 搜索包含所有子目录" : "已关闭 · 只搜索当前目录",
+                searchSub, v -> {
+                    boolean next = !fmPrefs().getBoolean(PREF_SEARCH_SUBDIRS, true);
+                    fmPrefs().edit().putBoolean(PREF_SEARCH_SUBDIRS, next).apply();
+                    // 原地更新，不重建整页（与批次 2 的设置页改造一致）
+                    setInfoRowSub(v, next ? "已开启 · 搜索包含所有子目录" : "已关闭 · 只搜索当前目录");
+                    UiKit.toast(ctx, next ? "搜索将包含子目录" : "搜索只查当前目录");
+                });
+
         addInfoRow(box, "缩略图",
                 thumbsEnabled ? "已开启（图片/视频/APK 预览）" : "已关闭（仅显示类型图标）",
                 thumbsEnabled, v -> {
@@ -16389,6 +16402,13 @@ public class FileManagerModule extends HyVqModule {
         input.setHint("输入文件名关键词");
         input.setSingleLine(true);
         box.addView(input);
+        // 本次是否递归子目录：默认取全局设置，勾选只对这一次搜索生效
+        final android.widget.CheckBox subdirs = new android.widget.CheckBox(ctx);
+        subdirs.setText("扫描子目录（含隐藏目录与 Android）");
+        subdirs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subdirs.setChecked(fmPrefs().getBoolean(PREF_SEARCH_SUBDIRS, true));
+        subdirs.setPadding(0, dp(6), 0, dp(2));
+        box.addView(subdirs);
         LinearLayout btns = new LinearLayout(ctx);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         btns.setGravity(Gravity.END);
@@ -16404,31 +16424,47 @@ public class FileManagerModule extends HyVqModule {
             dialog.dismiss();
             final String root = active.path;
             UiKit.toast(ctx, "正在搜索…");
+            final boolean scanSub = subdirs.isChecked();
             runReadTask(() -> {
                 final List<FileEntry> results = new ArrayList<>();
-                searchRecursive(new File(root), kw, results);
+                searchRecursive(new File(root), kw, results, scanSub, true);
                 handler.post(() -> showSearchResults(kw, results));
             });
         }));
         dialog.show();
     }
 
-    /** 递归搜索：跳过隐藏目录（含回收站）、Android 无权限大目录；结果上限 500 */
-    private void searchRecursive(File dir, String kw, List<FileEntry> out) {
+    /**
+     * 递归搜索。
+     *
+     * <p>旧实现无条件跳过 `.` 开头的目录和整个 `Android` 目录，导致
+     * `.FCL/.minecraft/`、`Android/data/…` 里的文件永远搜不到（MT 能搜到）。
+     * 现在改为参数控制：</p>
+     *
+     * @param subdirs      是否递归子目录（关掉只搜当前目录）
+     * @param includeAll   是否进入隐藏目录与 Android 目录
+     *                     （无权限时 listFiles() 返回 null，自动跳过）
+     */
+    private void searchRecursive(File dir, String kw, List<FileEntry> out,
+                                 boolean subdirs, boolean includeAll) {
         if (out.size() >= 500) return;
         File[] fs = dir.listFiles();
         if (fs == null) return;
         String lowerKw = kw.toLowerCase(Locale.getDefault());
         for (File f : fs) {
             String n = f.getName();
-            if (n.startsWith(".")) continue;
-            if (f.isDirectory()) {
-                if (n.equals("Android")) continue;
-                searchRecursive(f, kw, out);
-            } else if (n.toLowerCase(Locale.getDefault()).contains(lowerKw)) {
-                out.add(FileEntry.file(f.getAbsolutePath(), f.length(), f.lastModified()));
-                if (out.size() >= 500) return;
+            String lower = n.toLowerCase(Locale.getDefault());
+            if (!f.isDirectory()) {
+                if (lower.contains(lowerKw)) {
+                    out.add(FileEntry.file(f.getAbsolutePath(), f.length(), f.lastModified()));
+                    if (out.size() >= 500) return;
+                }
+                continue;
             }
+            if (!subdirs) continue;              // 不递归：只看当前目录里的文件
+            if (!includeAll && (n.startsWith(".") || n.equals("Android"))) continue;
+            if (isSymlink(f)) continue;          // 防止环形链接把搜索带进死循环
+            searchRecursive(f, kw, out, true, includeAll);
         }
     }
 
