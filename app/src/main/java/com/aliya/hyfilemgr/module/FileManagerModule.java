@@ -718,9 +718,6 @@ public class FileManagerModule extends HyVqModule {
          */
         String lastAnimPath;
 
-        /** 目录切换过渡动画：由 RecyclerView 驱动（见 SlideItemAnimator） */
-        com.aliya.hyfilemgr.filemgr.SlideItemAnimator itemAnimator;
-
         Pane(String path) {
             this.path = path;
         }
@@ -1793,9 +1790,12 @@ public class FileManagerModule extends HyVqModule {
     /** 构建单窗格：独立 RecyclerView + 适配器 + 滚动监听（滚动即激活本窗格，对齐 MT） */
     private View buildPane(final Pane p) {
         RecyclerView rv = new RecyclerView(ctx);
-        // 目录切换的过渡动画：交给 ItemAnimator 由框架驱动（回收/打断/复位都由它保证）
-        p.itemAnimator = new com.aliya.hyfilemgr.filemgr.SlideItemAnimator();
-        rv.setItemAnimator(p.itemAnimator);
+        // ⚠ 不用自定义 ItemAnimator：目录切换是「整表替换」，
+        // DiffUtil 一次性派发大量 remove/add，ItemAnimator 与 RecyclerView 的
+        // tmpDetached 状态很容易错位，实测稳定复现
+        // 「Called attach on a child which is not detached」崩溃（两次）。
+        // 过渡观感改用容器级动画（不碰 RecyclerView 的 item 状态机）。
+        rv.setItemAnimator(null);
         if (gridMode) {
             rv.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(ctx, 3));
         } else {
@@ -1847,10 +1847,9 @@ public class FileManagerModule extends HyVqModule {
         p.adapter.setDensity(fmActiveDensity());
         p.adapter.setRowAlpha(fmActiveRowAlpha());
         rv.setAdapter(p.adapter);
-        // 列表项动画由 buildPane 顶部设置的 SlideItemAnimator 驱动。
-        // ⚠ 这里**不要**再 setItemAnimator：之前这里挂了 DefaultItemAnimator，
-        // 把 SlideItemAnimator 整个覆盖掉，导致错峰/方向参数全是死代码，
-        // 切目录只剩默认淡入（用户反馈的「看不到文件移动」即此）。
+        // 这里不再设置任何 ItemAnimator（见 buildPane 顶部说明）。
+        // ⚠ 不要重新引入自定义 ItemAnimator：整表替换 + DiffUtil 会稳定触发
+        // 「Called attach on a child which is not detached」崩溃。
         rv.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(RecyclerView rv, int state) {
@@ -3319,17 +3318,13 @@ public class FileManagerModule extends HyVqModule {
 
         // ── 绑定数据 + 位置恢复 + 过渡动画 ──
         //
-        // 过渡动画交给 RecyclerView.ItemAnimator（SlideItemAnimator）：
-        // 由框架判断哪一行是新增/移除，并在回收、重绑、打断时正确复位。
-        // 旧实现手动遍历子 View 播动画，行被复用时残留 translationX，
-        // 表现为「动画分成三段 / 行错位」，已废弃。
+        // 目录切换不放 item 动画：自定义 ItemAnimator 在整表替换时会稳定触发
+        // RecyclerView 的 ChildHelper 断言崩溃；手动遍历子 View 又会因复用残留
+        // translationX 导致错位。过渡观感另行用容器级动画实现（不碰 item 状态机）。
         //
         // 方向：新路径比上次深 = 进入（新行从右滑入），变浅 = 返回（从左滑入）。
         final boolean forward = p.lastAnimPath == null
                 || pathDepth(p.path) >= pathDepth(p.lastAnimPath);
-        if (p.itemAnimator != null) {
-            p.itemAnimator.setDirection(forward ? 1f : -1f);
-        }
         p.adapter.setData(p.entries);
         if (p.pendingScrollRestore != null) {
             // 从压缩包退出：回到进入时的滚动位置（与路径成对记录，见 zipReturnScroll）
@@ -3905,7 +3900,7 @@ public class FileManagerModule extends HyVqModule {
      * 两个动画窗口重叠，观感是底部栏莫名闪一下。
      *
      * <p>翻目录属于「同一 surface 换数据」，底部栏的进出不该和内容过渡
-     * 抢时间窗口。直接切换完，剩下的过渡交给 RecyclerView 的 ItemAnimator（SlideItemAnimator）。</p>
+     * 抢时间窗口。直接切换完，剩下的过渡交给容器级动画处理（不涉及 item 状态机）。</p>
      */
     private void exitMultiMode(boolean instant) {
         multiMode = false;
