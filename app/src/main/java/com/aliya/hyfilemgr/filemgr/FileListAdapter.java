@@ -230,6 +230,20 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         this.listener = listener;
         // 稳定 id 让 RecyclerView 在刷新时按 path 复用行，而不是按位置错配
         setHasStableIds(true);
+        nameColorNormal = UiKit.color(context,
+                com.google.android.material.R.attr.colorOnSurface);
+    }
+
+    /** 搜索结果定位后的高亮路径（null = 无高亮） */
+    private String highlightPath;
+    private final int nameColorNormal;
+    private static final int NAME_COLOR_HIGHLIGHT = 0xFF2E7D32;   // 深绿：与 MT 的高亮一致
+
+    /** 设置需要高亮的文件路径（搜索结果定位用）；传 null 清除 */
+    public void setHighlightPath(String path) {
+        if (path == null ? highlightPath == null : path.equals(highlightPath)) return;
+        highlightPath = path;
+        notifyDataSetChanged();
     }
 
     @Override public long getItemId(int position) {
@@ -370,6 +384,9 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         h.itemView.setTranslationX(0f);
         h.itemView.setAlpha(1f);
         h.name.setText(e.name);
+        // 搜索结果定位到的那一行：文件名绿色高亮（截图同款观感）
+        boolean highlighted = highlightPath != null && highlightPath.equals(e.path);
+        h.name.setTextColor(highlighted ? NAME_COLOR_HIGHLIGHT : nameColorNormal);
         h.sub.setText(buildSub(e));
         boolean checked = selected != null && selected.contains(e);
         int surface = checked

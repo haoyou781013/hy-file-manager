@@ -303,6 +303,10 @@ public class FileManagerModule extends HyVqModule {
     private static final String PREF_SHOW_HIDDEN = "show_hidden";
     /** 搜索是否递归子目录（全局默认；搜索弹窗里的勾选只对当次生效） */
     private static final String PREF_SEARCH_SUBDIRS = "search_subdirs";
+
+    /** 最近一次搜索结果（⋮ 菜单「搜索结果」入口用；未搜索过为 null） */
+    private String lastSearchKw;
+    private final List<FileEntry> lastSearchResults = new ArrayList<>();
     private static final String PREF_DPI = "ui_dpi";
     private static final String PREF_DENSITY = "list_density";
     /** 界面主题：0=默认，1=工业风格 */
@@ -725,6 +729,9 @@ public class FileManagerModule extends HyVqModule {
          * 都会自动落到「变浅」一侧。</p>
          */
         String lastAnimPath;
+
+        /** 搜索结果点击文件后：下一次 finishReload 要滚动到并高亮的真实路径 */
+        String pendingLocatePath;
 
         Pane(String path) {
             this.path = path;
@@ -2723,6 +2730,7 @@ public class FileManagerModule extends HyVqModule {
             p.zipReturnStack.clear();
         }
         p.path = newPath;
+        if (p.adapter != null) p.adapter.setHighlightPath(null);
         // 翻目录不用 stagger（那是给「新表面」的），改用行级错峰过渡
         p.staggerPending = false;
         p.dirFadePending = true;
@@ -3362,6 +3370,8 @@ public class FileManagerModule extends HyVqModule {
             playStaggerAnimation(p.list);
         }
         p.lastAnimPath = p.path;
+        // 搜索结果点击文件后：滚动到该行并高亮
+        applyPendingLocate(p);
         if (p == active && pathText != null) {
             pathText.setText(displayPath(p.path));
             updateBottomNav();
@@ -16172,6 +16182,14 @@ public class FileManagerModule extends HyVqModule {
         popup.setElevation(dp(8));
 
         // ── 功能入口（刷新/隐藏文件切换/书签列表/收藏当前目录/任务队列） ──
+        if (lastSearchKw != null && !lastSearchResults.isEmpty()) {
+            addMenuRow(panel, "搜索结果：“" + lastSearchKw + "”（"
+                            + lastSearchResults.size() + " 项）",
+                    R.drawable.ic_search, v -> {
+                        popup.dismiss();
+                        showSearchResults(lastSearchKw, lastSearchResults);
+                    });
+        }
         addMenuRow(panel, "刷新", R.drawable.ic_refresh, v -> {
             popup.dismiss();
             reloadAll();
@@ -16578,6 +16596,11 @@ public class FileManagerModule extends HyVqModule {
         final android.app.Dialog dialog = UiKit.glassDialog(ctx, box);
         btns.addView(textButton("关闭", v -> dialog.dismiss()));
 
+        // 保存最近一次结果：⋮ 菜单的「搜索结果」入口据此判断是否显示
+        lastSearchKw = kw;
+        lastSearchResults.clear();
+        lastSearchResults.addAll(results);
+
         for (final FileEntry e : results) {
             int iconRes;
             if (e.isDir()) {
@@ -16593,11 +16616,59 @@ public class FileManagerModule extends HyVqModule {
                     active.path = e.path;
                     reload(active);
                 } else {
-                    openFile(AccessRouter.fileOf(e));
+                    // 定位到文件所在目录并高亮该行，而不是直接交给外部应用打开
+                    locateFile(e.path);
                 }
             }));
         }
         dialog.show();
+    }
+
+    /**
+     * 定位到文件的父目录，并在列表加载完成后滚动到该文件、文件名高亮。
+     *
+     * <p>与「打开文件」区分：用户从搜索结果点一个文件，通常是想看它在哪，
+     * 而不是立刻用外部应用打开。高亮会在下一次切换目录时清除。</p>
+     */
+    private void locateFile(String realPath) {
+        if (active == null || realPath == null) return;
+        String parent = new File(realPath).getParent();
+        if (parent == null) return;
+        active.pendingLocatePath = realPath;
+        if (parent.equals(active.path)) {
+            // 已经在同一目录：无需重新加载，直接定位
+            applyPendingLocate(active);
+        } else {
+            active.navPrev = active.path;
+            navigateTo(active, parent);
+        }
+    }
+
+    /** 在 finishReload 之后执行：滚动到待定位条目并高亮 */
+    private void applyPendingLocate(final Pane p) {
+        if (p == null || p.pendingLocatePath == null) return;
+        final String target = p.pendingLocatePath;
+        p.pendingLocatePath = null;
+        int idx = -1;
+        for (int i = 0; i < p.entries.size(); i++) {
+            if (target.equals(p.entries.get(i).path)) { idx = i; break; }
+        }
+        if (idx < 0 || p.adapter == null || p.list == null) return;
+        p.adapter.setHighlightPath(target);
+        final int pos = Math.max(0, idx - 2);   // 留两行上下文
+        final int rowIndex = idx;
+        p.list.post(() -> {
+            try {
+                RecyclerView.LayoutManager lm = p.list.getLayoutManager();
+                if (lm instanceof androidx.recyclerview.widget.LinearLayoutManager) {
+                    ((androidx.recyclerview.widget.LinearLayoutManager) lm)
+                            .scrollToPositionWithOffset(pos, 0);
+                } else {
+                    p.list.scrollToPosition(rowIndex);
+                }
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     // ── 压缩 / 解压（长按菜单入口；参考 Fossify ItemsAdapter；java.util.zip 零依赖） ──
