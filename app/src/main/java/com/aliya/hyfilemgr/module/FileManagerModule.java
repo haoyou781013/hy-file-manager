@@ -867,12 +867,26 @@ public class FileManagerModule extends HyVqModule {
      * <p>IO 跑在后台线程：onPause 里同步写几十 MB 草稿会阻塞主线程，
      * 系统可能因此认为 ANR。</p>
      */
+    /**
+     * 草稿写盘专用单线程。
+     *
+     * <p>onPause（切后台）与 saveEditorDrafts（关标签/打开文件）会并发触发；
+     * 两批写同一批固定文件名并互相删除对方的文件，防丢机制反而丢内容。
+     * 所有写盘统一排队到这个单线程执行器。</p>
+     */
+    private final java.util.concurrent.ExecutorService draftWriter =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "HyDraftWrite");
+                t.setDaemon(true);
+                return t;
+            });
+
     @Override
     public void onPause() {
         super.onPause();
         if (editorTabs.isEmpty()) return;
         final java.util.List<EditorTabState> snapshot = new ArrayList<>(editorTabs);
-        new Thread(() -> {
+        draftWriter.execute(() -> {
             try {
                 // 走同一份实现：先前这里手写了一遍写盘 + 改名，
                 // 与 saveDrafts 重复且曾经一起错过命名。
@@ -880,13 +894,22 @@ public class FileManagerModule extends HyVqModule {
             } catch (Throwable t) {
                 android.util.Log.w("HyEditor", "onPause draft save failed", t);
             }
-        }, "HyDraftOnPause").start();
+        });
     }
 
     public void onDetach() {
         detached = true;
         uninstallBackCallback();
         dismissAllPopups();
+        // app-context 建的弹窗不会随 Activity 销毁，音频播放器也不会自己停：
+        // 不显式关闭/释放，退出后音频继续响、弹窗泄漏
+        releaseAudioPlayer();
+        dismissQuietly(editorDialog);
+        editorDialog = null;
+        dismissQuietly(webDialog);
+        webDialog = null;
+        dismissQuietly(editorDrawer);
+        editorDrawer = null;
         persistState();
         // 应用退出时清空 ZIP 解出缓存（用户要求：退出即销毁）。
         // per-archive 追踪在退出包时已逐个清，这里是兜底——
@@ -12908,10 +12931,14 @@ public class FileManagerModule extends HyVqModule {
      * 静默失败代价很大：用户以为「关掉再打开还在」，实际内容随 editorTabs 一起没了。</p>
      */
     private void saveEditorDrafts() {
-        String err = draftStore().saveDrafts(editorTabs);
-        if (err != null) {
-            handler.post(() -> UiKit.toast(ctx, "未保存的修改备份失败：" + err));
-        }
+        // 与 onPause 共用同一个单线程写盘器：两处并发会写同一批文件名并互删
+        final java.util.List<EditorTabState> snapshot = new ArrayList<>(editorTabs);
+        draftWriter.execute(() -> {
+            String err = draftStore().saveDrafts(snapshot);
+            if (err != null) {
+                handler.post(() -> UiKit.toast(ctx, "未保存的修改备份失败：" + err));
+            }
+        });
     }
 
     /** 恢复草稿；实现见 {@link EditorDraftStore#restoreDrafts} */
@@ -16329,28 +16356,31 @@ public class FileManagerModule extends HyVqModule {
             // 为它挂一个常驻通知不值得，反而让通知栏闪一下。
             final boolean isRead = executor == READ_QUEUE;
             final java.util.concurrent.atomic.AtomicInteger counter = isRead ? queuedReads : queuedTasks;
+            // 保活按**队列**粒度：队列由空变非空时拉起前台服务，排空时停止。
+            // 旧实现每个任务一进一出，第 1 个任务结束时服务就被停，队列里
+            // 剩下的任务要从后台重新 startForegroundService（Android 12+ 会拒）
+            // → 长队列后段实际没有保活。
+            final int before = counter.incrementAndGet();
+            if (!isRead && before == 1) {
+                handler.post(FileManagerModule.this::ensureNotificationPermission);
+                com.aliya.hyfilemgr.service.TaskKeepAliveService.acquire(ctx, "正在处理文件");
+            }
             executor.execute(() -> {
-                if (!isRead) {
-                    // 任务真正开始执行时才 acquire：若排队很久才轮到，
-                    // 提前拉前台服务会让通知栏长时间挂一个「正在处理」。
-                    // 首次主动申请通知权限，否则前台服务通知不显示
-                    handler.post(FileManagerModule.this::ensureNotificationPermission);
-                    com.aliya.hyfilemgr.service.TaskKeepAliveService.acquire(ctx, "正在处理文件");
-                }
                 try {
                     task.run();
                 } catch (Throwable t) {
                     // 这里本来就在后台线程上，alert 必须转主线程
                     handler.post(() -> UiKit.alert(ctx, "任务失败：" + t.getMessage()));
                 } finally {
-                    counter.decrementAndGet();
-                    if (!isRead) {
+                    int left = counter.decrementAndGet();
+                    if (!isRead && left == 0) {
                         com.aliya.hyfilemgr.service.TaskKeepAliveService.release(ctx);
                     }
                 }
             });
-            counter.incrementAndGet();
         } catch (java.util.concurrent.RejectedExecutionException full) {
+            // 提交失败要回滚计数，否则「队列非空」的判断永久失真
+            rollbackQueued(executor == READ_QUEUE);
             // 队列满：明确告诉用户在排队，而不是"无法提交任务"。
             // ⚠ 必须 post 回主线程：UiKit.alert 会创建 View/Dialog，
             // 而 runTask 可能被后台线程调用（如 withArchiveSecret 的回调）。
@@ -16361,6 +16391,23 @@ public class FileManagerModule extends HyVqModule {
         }
     }
 
+
+    private static void dismissQuietly(android.app.Dialog d) {
+        if (d == null) return;
+        try {
+            if (d.isShowing()) d.dismiss();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 任务提交失败时回滚计数；写队列归零则停止保活 */
+    private void rollbackQueued(boolean isRead) {
+        java.util.concurrent.atomic.AtomicInteger counter = isRead ? queuedReads : queuedTasks;
+        int left = counter.decrementAndGet();
+        if (!isRead && left == 0) {
+            com.aliya.hyfilemgr.service.TaskKeepAliveService.release(ctx);
+        }
+    }
 
     /** 是否已经问过通知权限（避免每次长任务都弹） */
     private boolean notifAsked = false;

@@ -72,6 +72,20 @@ public class ImageViewerActivity extends Activity {
 
     private static final String TAG_IV = "HYViewer";
 
+    /**
+     * 解码线程池：固定 2 线程。
+     *
+     * <p>旧实现每页 new Thread 且不可取消：预加载 + ensureLoaded 会为同页起两次，
+     * 快速翻页能叠十几张 16MP 图同时解码（单张最多 64MB），seq 只能在解码完成后
+     * 回收 —— OOM 已经发生。固定 2 线程 + 入队前校验 seq 可把并发压住。</p>
+     */
+    private final java.util.concurrent.ExecutorService decodePool =
+            java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "HyImgDecode");
+                t.setDaemon(true);
+                return t;
+            });
+
     private ViewPager2 pager;
     /** 翻页回调：onDestroy 要注销，否则 pager 与 Activity 互相持住 */
     private ViewPager2.OnPageChangeCallback pageCallback;
@@ -442,7 +456,9 @@ public class ImageViewerActivity extends Activity {
 
         private void loadFast(final int mySeq, final ViewerSource src,
                               final ViewerSettings.Quality quality) {
-            new Thread(() -> {
+            decodePool.execute(() -> {
+                // 排队期间可能已被新图取代：此时连解码都不必做
+                if (mySeq != seq) return;
                 Bitmap bmp = null;
                 ViewerSettings.Quality[] actualQ = { quality };
                 try {
@@ -475,7 +491,7 @@ public class ImageViewerActivity extends Activity {
                         fast.animate().alpha(1f).setDuration(FADE_MS).start();
                     }
                 });
-            }, "HyImgDecode").start();
+            });
         }
 
         private void clearFast() {
@@ -787,6 +803,10 @@ public class ImageViewerActivity extends Activity {
      * 不动用户在别的压缩包里开的缓存。</p>
      */
     @Override protected void onDestroy() {
+        try {
+            decodePool.shutdownNow();
+        } catch (Throwable ignored) {
+        }
         if (pager != null && pageCallback != null) {
             try {
                 pager.unregisterOnPageChangeCallback(pageCallback);
