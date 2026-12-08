@@ -70,7 +70,25 @@ public final class Exts {
 
     /** 压缩包：用于列表图标，实际可解压格式以 {@code ArchiveExtractor.canExtract} 为准 */
     public static final Set<String> ARCHIVE = unmodifiableSet(
-            "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz", "iso", "jar");
+            "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz", "jar");
+
+    /**
+     * 镜像 / 磁盘容器：图标统一用「镜像」图标，按魔数识别结果上类色。
+     *
+     * <p>iso 原先被归进压缩包（会显示压缩包图标并尝试内部浏览），
+     * 但 ISO9660 不是 zip —— 浏览必然失败，已移出。</p>
+     */
+    public static final Set<String> IMAGE_DISK = unmodifiableSet(
+            "img", "iso", "bin", "raw", "sparse", "vmdk", "vhd", "vhdx",
+            "qcow2", "vdi", "wim", "esd", "dmg");
+
+    /** 安装包变体：与 apk 同族，列表沿用 apk 图标 */
+    public static final Set<String> BUNDLE = unmodifiableSet(
+            "xapk", "apks", "aab", "apkm");
+
+    /** 设计文件：图标沿用文档类，配色单独区分 */
+    public static final Set<String> DESIGN = unmodifiableSet(
+            "psd", "ai", "sketch");
 
     /** 音视频合集（命中即用内置播放器，不走系统外部应用） */
     public static final Set<String> MEDIA = unmodifiableSet(
@@ -106,6 +124,18 @@ public final class Exts {
 
     public static boolean isArchive(String ext) {
         return ext != null && ARCHIVE.contains(ext);
+    }
+
+    public static boolean isImageDisk(String ext) {
+        return ext != null && IMAGE_DISK.contains(ext);
+    }
+
+    public static boolean isBundle(String ext) {
+        return ext != null && BUNDLE.contains(ext);
+    }
+
+    public static boolean isDesign(String ext) {
+        return ext != null && DESIGN.contains(ext);
     }
 
     /**

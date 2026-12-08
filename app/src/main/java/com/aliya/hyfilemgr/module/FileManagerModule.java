@@ -2619,6 +2619,12 @@ public class FileManagerModule extends HyVqModule {
                         }
                         break;
                     default:
+                        // 镜像 / 磁盘 / 设计文件：先看信息页（类型由魔数识别）
+                        String extLow = FileTypes.extOf(e.name);
+                        if (Exts.isImageDisk(extLow) || Exts.isDesign(extLow)) {
+                            showImageInfoDialog(e.path, e.name);
+                            break;
+                        }
                         File tf = AccessRouter.fileOf(e);
                         // ⚠️ 安装包必须排在压缩包之前判断。
                         // .apk 本质是 zip，isZip() 对它返回 true；
@@ -14221,6 +14227,103 @@ public class FileManagerModule extends HyVqModule {
         row.addView(v, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(row);
+    }
+
+    // ══════ 镜像 / 设计文件信息页 ══════
+
+    /** 后台识别类型并读取文件头，主线程渲染 */
+    private void showImageInfoDialog(final String path, final String fileName) {
+        runReadTask(() -> {
+            File f = new File(path);
+            long mtime = f.lastModified();
+            com.aliya.hyfilemgr.filemgr.MagicType.Info info =
+                    com.aliya.hyfilemgr.filemgr.MagicType.probe(path, mtime);
+            String head = headHex(path, 16);
+            handler.post(() -> {
+                if (detached) return;
+                buildImageInfoDialog(fileName, f, info, head);
+            });
+        });
+    }
+
+    private void buildImageInfoDialog(final String fileName, final File f,
+                                      final com.aliya.hyfilemgr.filemgr.MagicType.Info info,
+                                      final String head) {
+        int p4 = dp(4);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        // 顶部：类型图标 + 文件名 + 类型标签
+        LinearLayout headRow = new LinearLayout(ctx);
+        headRow.setOrientation(LinearLayout.HORIZONTAL);
+        headRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        headRow.setPadding(p4, dp(4), p4, dp(10));
+        android.widget.ImageView icon = new android.widget.ImageView(ctx);
+        icon.setImageResource(R.drawable.ic_disk);
+        icon.setColorFilter(UiKit.color(ctx,
+                com.google.android.material.R.attr.colorPrimary));
+        headRow.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout titleCol = new LinearLayout(ctx);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setPadding(dp(12), 0, 0, 0);
+        TextView tvName = new TextView(ctx);
+        tvName.setText(fileName);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvName.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvName.setMaxLines(2);
+        tvName.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        tvName.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
+        TextView tvType = new TextView(ctx);
+        tvType.setText(info == null ? "未知类型" : info.label);
+        tvType.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvType.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
+        titleCol.addView(tvName);
+        titleCol.addView(tvType);
+        headRow.addView(titleCol);
+        box.addView(headRow);
+
+        addApkInfoRow(box, "类型", info == null ? "未识别" : info.label);
+        if (info != null && info.detail != null) {
+            addApkInfoRow(box, "细节", info.detail);
+        }
+        addApkInfoRow(box, "大小", FileOps.formatSize(f.length()));
+        addApkInfoRow(box, "修改时间", FileOps.formatDate(f.lastModified()));
+        addApkInfoRow(box, "文件头", head);
+
+        LinearLayout btns = new LinearLayout(ctx);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(android.view.Gravity.END);
+        TextView btnClose = new TextView(ctx);
+        btnClose.setText("关闭");
+        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnClose.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
+        btnClose.setPadding(p4, dp(12), dp(8), dp(12));
+        btns.addView(btnClose);
+        box.addView(btns);
+
+        final android.app.Dialog d = UiKit.glassDialog(ctx, box);
+        btnClose.setOnClickListener(v -> d.dismiss());
+        d.show();
+    }
+
+    /** 读文件头 n 字节，输出「hex  ascii」 */
+    private static String headHex(String path, int n) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(path, "r")) {
+            int len = (int) Math.min(n, raf.length());
+            if (len <= 0) return "—";
+            byte[] b = new byte[len];
+            raf.readFully(b);
+            StringBuilder hex = new StringBuilder();
+            StringBuilder asc = new StringBuilder();
+            for (byte x : b) {
+                hex.append(String.format(java.util.Locale.US, "%02X ", x));
+                int c = x & 0xFF;
+                asc.append(c >= 0x20 && c < 0x7F ? (char) c : '.');
+            }
+            return hex.toString().trim() + "   " + asc;
+        } catch (Throwable t) {
+            return "—";
+        }
     }
 
     /** API 号 → 「Android 版本 (API n)」 */

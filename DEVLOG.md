@@ -50,6 +50,22 @@ root 区域（`/data`、`/system`、`/vendor` 等）应用进程没有写权限�
 - 新建文件夹/文件、重命名分别走 `mkdir -p`、`: >`、`mv`
 - 路径单引号包裹并用 `--` 结束选项解析；操作前先 `test -e` 确认存在与目标不冲突
 
+### 新增：镜像 / 磁盘 / 设计文件的识别与信息页
+
+- 新增「镜像」图标：圆角方盘 + 中心孔，按类型上色（boot 蓝 / 磁盘灰蓝 / 光盘青）
+- 安装包变体（xapk/apks/aab/apkm）沿用 APK 图标；设计文件（psd/ai/sketch）紫色文档图标
+- 按**文件内容（魔数）**识别真实类型，不只认扩展名：
+  Android boot 头、Android sparse、ext 文件系统、f2fs、GPT/MBR、
+  ISO9660/UDF、squashfs、WIM、VMDK/VHD/VHDX/qcow2/DMG，
+  以及 xapk/apks/aab/sketch（按包内特征文件区分）
+- 点击镜像 / 设计文件弹信息页：类型、细节、大小、修改时间、文件头 16 字节（hex + ASCII）
+- `iso` 从压缩包类别移出：ISO9660 不是 zip，此前会被当压缩包尝试内部浏览
+
+识别结果按 `path@mtime` 缓存，文件改动自动失效；读取量仅文件头 64KB + 尾部 512B。
+
+实测修正：Android boot 镜像偏移 8 是 kernel_size 而非 header 版本
+（设备上的 patched.img 为 0xCE9A8E ≈ 12.9MB），因此只展示内核大小，不做版本判断。
+
 ### 新增：APK 信息页（参考 MT 管理器）
 
 点击 APK 不再直接进入安装，先弹信息页：应用图标 + 名称 + 版本名，

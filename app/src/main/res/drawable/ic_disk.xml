@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 镜像 / 磁盘容器图标：圆角方盘 + 中心圆孔，与文件夹、普通文件区分 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <path
+      android:fillColor="#FF000000"
+      android:fillType="evenOdd"
+      android:pathData="M180,160 L780,160 Q860,160 860,240 L860,720 Q860,800 780,800 L180,800 Q100,800 100,720 L100,240 Q100,160 180,160 Z
+                        M480,340 A140,140 0 1,0 480,620 A140,140 0 1,0 480,340 Z"/>
+  <path
+      android:fillColor="#FF000000"
+      android:pathData="M480,240 A240,240 0 0,1 720,480 L660,480 A180,180 0 0,0 480,300 Z"/>
+</vector>

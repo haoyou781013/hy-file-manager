@@ -512,6 +512,9 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
             return doc != 0 ? doc : R.drawable.ic_doc;
         }
         if (ext.equals("apk")) return R.drawable.ic_apk;
+        if (Exts.isBundle(ext)) return R.drawable.ic_apk;      // xapk/apks/aab/apkm
+        if (Exts.isImageDisk(ext)) return R.drawable.ic_disk;  // img/iso/vmdk/…
+        if (Exts.isDesign(ext)) return R.drawable.ic_doc;      // psd/ai/sketch
         if (Exts.isArchive(ext)) return R.drawable.ic_archive;
         return R.drawable.ic_file;
     }
@@ -532,7 +535,19 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
             int docColor = DocIcons.color(e.name);
             return docColor != 0 ? docColor : 0xFF42A5F5;
         }
-        if (ext.equals("apk")) return 0xFF26A69A;
+        if (ext.equals("apk") || Exts.isBundle(ext)) return 0xFF26A69A;
+        if (Exts.isImageDisk(ext)) {
+            // 优先用魔数识别结果上类色；未识别时按扩展名兜底
+            int cat = MagicType.categoryByExt(ext);
+            MagicType.Info mi = MagicType.peek(e.path, e.lastModified);
+            if (mi != null) cat = mi.category;
+            switch (cat) {
+                case MagicType.CAT_BOOT: return 0xFF42A5F5;      // boot 镜像：蓝
+                case MagicType.CAT_OPTICAL: return 0xFF00ACC1;   // 光盘镜像：青
+                default: return 0xFF78909C;                      // 磁盘镜像：灰蓝
+            }
+        }
+        if (Exts.isDesign(ext)) return 0xFFAB47BC;
         if (Exts.isArchive(ext)) return 0xFFFFCA28;
         return UiKit.color(context, com.google.android.material.R.attr.colorSecondary);
     }
