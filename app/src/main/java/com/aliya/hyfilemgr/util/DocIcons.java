@@ -75,6 +75,8 @@ public final class DocIcons {
             case "txt": case "md": case "log":
                 return KIND_TEXT;
             case "html": case "htm": case "xml": case "json": case "tex":
+            case "cfg": case "conf": case "ini": case "toml":
+            case "yaml": case "yml": case "properties": case "env":
                 return KIND_CODE;
             case "epub": case "mobi": case "azw3": case "chm":
                 return KIND_BOOK;

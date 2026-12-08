@@ -50,6 +50,24 @@ root 区域（`/data`、`/system`、`/vendor` 等）应用进程没有写权限�
 - 新建文件夹/文件、重命名分别走 `mkdir -p`、`: >`、`mv`
 - 路径单引号包裹并用 `--` 结束选项解析；操作前先 `test -e` 确认存在与目标不冲突
 
+### 改进：设置页单值修改不再整页重建
+
+播放器（自动隐藏延迟/单击切换/长按倍速/双击跳转/横向灵敏度）与相册
+（查看画质/预加载画质/预加载开关/内存上限）共 9 项，原来改一个值就
+`rebuildSettingsContent()` 重建整棵 View 树——正在跑的展开动画被打断、
+滚动位置丢失，观感是「点一下整页闪一下」。
+
+新增 `setInfoRowSub(row, text)` 只更新该行副标题；同时修掉一个连点问题：
+原来闭包读的是构建时快照，连点两次会拿到同一个「下一档」，现在现读当前值。
+
+「恢复默认设置」仍整页重建（它一次改多项，合理）。
+
+### 新增：配置文件图标
+
+`.cfg` / `.conf` / `.ini` / `.toml` / `.yaml` / `.yml` / `.properties` / `.env`
+此前显示灰色通用图标。加入 `Exts.DOC` 并归到 `DocIcons` 的代码类（紫色）。
+打开方式不变（编辑器白名单本来就含这些扩展名）。
+
 ### 修复：切换目录崩溃（Called attach on a child which is not detached）
 
 SlideItemAnimator 的 `endAnimation` 末尾**无条件**调用 `dispatchAnimationFinished`：

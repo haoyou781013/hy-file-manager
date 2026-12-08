@@ -5243,56 +5243,62 @@ public class FileManagerModule extends HyVqModule {
         // 不用 `if (cur.autoHide)` 条件创建——那样切换开关后整页重建，
         // 这一行是瞬间出现/消失的，没有任何过渡动画（用户反馈的问题）。
         // 改为始终存在 + 高度动画，见 autoHide 开关的 onClick。
-        final View delayRow = addInfoRow(box, "自动隐藏延迟",
+        final View[] delayRow = new View[1];
+        delayRow[0] = addInfoRow(box, "自动隐藏延迟",
                 "当前 " + SettingsFormat.fmtSeconds(cur.hideDelayMs) + " · 点击切换",
                 true, v -> {
                     int curDelay = com.aliya.hyfilemgr.player.PlayerSettings
                             .load(ctx).hideDelayMs;
                     int next = SettingsFormat.nextIntOption(HIDE_DELAY_OPTIONS, curDelay);
                     com.aliya.hyfilemgr.player.PlayerSettings.saveHideDelay(ctx, next);
-                    rebuildSettingsContent(this::buildPlayerSettings);
+                    setInfoRowSub(delayRow[0], "当前 " + SettingsFormat.fmtSeconds(next) + " · 点击切换");
                     UiKit.toast(ctx, "自动隐藏延迟：" + SettingsFormat.fmtSeconds(next));
                 });
-        delayRow.setVisibility(cur.autoHide ? View.VISIBLE : View.GONE);
-        playerDelayRow = delayRow;
+        delayRow[0].setVisibility(cur.autoHide ? View.VISIBLE : View.GONE);
+        playerDelayRow = delayRow[0];
 
-        addInfoRow(box, "单击画面切换控制条",
+        final View[] tapRow = new View[1];
+        tapRow[0] = addInfoRow(box, "单击画面切换控制条",
                 cur.tapToggle ? "已开启 · 点一下显示/隐藏" : "已关闭",
                 cur.tapToggle, v -> {
                     // 同 autoHide：必须现读，闭包里的 cur 是构建时快照
                     boolean now = !com.aliya.hyfilemgr.player.PlayerSettings
                             .load(ctx).tapToggle;
                     com.aliya.hyfilemgr.player.PlayerSettings.saveTapToggle(ctx, now);
-                    rebuildSettingsContent(this::buildPlayerSettings);
+                    setInfoRowSub(tapRow[0], now ? "已开启 · 点一下显示/隐藏" : "已关闭");
                     UiKit.toast(ctx, now ? "单击切换已开启" : "单击切换已关闭");
                 });
 
         // ── 手势 ──
         box.addView(sectionHeaderInCard("手势"));
 
-        addInfoRow(box, "长按加速倍速",
+        final View[] speedRow = new View[1];
+        speedRow[0] = addInfoRow(box, "长按加速倍速",
                 "当前 " + SettingsFormat.fmtSpeed(cur.longPressSpeed) + " · 点击切换",
                 true, v -> {
                     float curSp = com.aliya.hyfilemgr.player.PlayerSettings
                             .load(ctx).longPressSpeed;
                     float next = SettingsFormat.nextFloatOption(LONG_PRESS_OPTIONS, curSp);
                     com.aliya.hyfilemgr.player.PlayerSettings.saveLongPressSpeed(ctx, next);
-                    rebuildSettingsContent(this::buildPlayerSettings);
+                    setInfoRowSub(speedRow[0], "当前 " + SettingsFormat.fmtSpeed(next) + " · 点击切换");
                     UiKit.toast(ctx, "长按加速：" + SettingsFormat.fmtSpeed(next));
                 });
 
-        addInfoRow(box, "双击跳转时长",
+        final View[] dblTapRow = new View[1];
+        dblTapRow[0] = addInfoRow(box, "双击跳转时长",
                 "当前 " + SettingsFormat.fmtSeconds(cur.doubleTapSeekMs) + " · 左半屏后退 / 右半屏前进",
                 true, v -> {
                     int curTap = com.aliya.hyfilemgr.player.PlayerSettings
                             .load(ctx).doubleTapSeekMs;
                     int next = SettingsFormat.nextIntOption(DOUBLE_TAP_OPTIONS, curTap);
                     com.aliya.hyfilemgr.player.PlayerSettings.saveDoubleTapSeek(ctx, next);
-                    rebuildSettingsContent(this::buildPlayerSettings);
+                    setInfoRowSub(dblTapRow[0],
+                            "当前 " + SettingsFormat.fmtSeconds(next) + " · 左半屏后退 / 右半屏前进");
                     UiKit.toast(ctx, "双击跳转：" + SettingsFormat.fmtSeconds(next));
                 });
 
-        addInfoRow(box, "横向滑动灵敏度",
+        final View[] seekRow = new View[1];
+        seekRow[0] = addInfoRow(box, "横向滑动灵敏度",
                 "整屏宽 = " + SettingsFormat.fmtSeconds(cur.seekFullWidthMs) + "（越小越灵敏）",
                 true, v -> {
                     int[] opts = {60_000, 120_000, 180_000, 300_000};
@@ -5306,7 +5312,8 @@ public class FileManagerModule extends HyVqModule {
                     int nextIdx = (curIdx + 1) % opts.length;
                     com.aliya.hyfilemgr.player.PlayerSettings.saveSeekFullWidth(
                             ctx, opts[nextIdx]);
-                    rebuildSettingsContent(this::buildPlayerSettings);
+                    setInfoRowSub(seekRow[0],
+                            "整屏宽 = " + SettingsFormat.fmtSeconds(opts[nextIdx]) + "（越小越灵敏）");
                     UiKit.toast(ctx, "横向滑动：" + names[nextIdx]);
                 });
 
@@ -5365,6 +5372,27 @@ public class FileManagerModule extends HyVqModule {
         settingsGroup.addView(tv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /**
+     * 只更新 addInfoRow 这一行的副标题文本，**不重建整页**。
+     *
+     * <p>整页重建会换掉整棵 View 树：正在跑的展开动画被打断、滚动位置丢失，
+     * 观感就是「点一下整个设置页闪一下」。单值变化一律走这个方法。</p>
+     *
+     * <p>行结构由 {@code addInfoRow} 固定为
+     * {@code row[ texts[标题, 副标题], dot ]}。</p>
+     */
+    private void setInfoRowSub(View row, String text) {
+        if (!(row instanceof android.view.ViewGroup) || text == null) return;
+        android.view.ViewGroup g = (android.view.ViewGroup) row;
+        View texts = g.getChildAt(0);
+        if (texts instanceof LinearLayout) {
+            LinearLayout ll = (LinearLayout) texts;
+            if (ll.getChildCount() >= 2 && ll.getChildAt(1) instanceof TextView) {
+                ((TextView) ll.getChildAt(1)).setText(text);
+            }
+        }
     }
 
     /**
@@ -5520,12 +5548,15 @@ public class FileManagerModule extends HyVqModule {
         box.addView(sectionHeaderInCard("画质"));
 
         // 查看画质：当前正在看的那张（画质优先，因为用户会放大看细节）
-        addInfoRow(box, "查看画质",
+        final View[] viewQRow = new View[1];
+        viewQRow[0] = addInfoRow(box, "查看画质",
                 vs.viewQuality.label + " · " + vs.viewQuality.desc, true, v -> {
-                    com.aliya.hyfilemgr.viewer.ViewerSettings.Quality next =
-                            nextQuality(vs.viewQuality);
+                    // 现读当前值：闭包里的 vs 是构建时快照，连点两次会拿到同一个 next
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.Quality curQ =
+                            com.aliya.hyfilemgr.viewer.ViewerSettings.load(ctx).viewQuality;
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.Quality next = nextQuality(curQ);
                     com.aliya.hyfilemgr.viewer.ViewerSettings.saveViewQuality(ctx, next);
-                    rebuildSettingsContent(this::buildGallerySettings);
+                    setInfoRowSub(viewQRow[0], next.label + " · " + next.desc);
                     UiKit.toast(ctx, "查看画质：" + next.label);
                 });
 
@@ -5535,12 +5566,14 @@ public class FileManagerModule extends HyVqModule {
         addTipToGroup(viewTip);
 
         // 预加载画质：左右相邻的两张（省内存优先，因为要占两份）
-        addInfoRow(box, "预加载画质",
+        final View[] preQRow = new View[1];
+        preQRow[0] = addInfoRow(box, "预加载画质",
                 vs.preloadQuality.label + " · " + vs.preloadQuality.desc, true, v -> {
-                    com.aliya.hyfilemgr.viewer.ViewerSettings.Quality next =
-                            nextQuality(vs.preloadQuality);
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.Quality curQ =
+                            com.aliya.hyfilemgr.viewer.ViewerSettings.load(ctx).preloadQuality;
+                    com.aliya.hyfilemgr.viewer.ViewerSettings.Quality next = nextQuality(curQ);
                     com.aliya.hyfilemgr.viewer.ViewerSettings.savePreloadQuality(ctx, next);
-                    rebuildSettingsContent(this::buildGallerySettings);
+                    setInfoRowSub(preQRow[0], next.label + " · " + next.desc);
                     UiKit.toast(ctx, "预加载画质：" + next.label);
                 });
 
@@ -5552,21 +5585,28 @@ public class FileManagerModule extends HyVqModule {
         // ── 加载策略 ──
         box.addView(sectionHeaderInCard("加载策略"));
 
-        addInfoRow(box, "预加载相邻图片",
+        final View[] preRow = new View[1];
+        preRow[0] = addInfoRow(box, "预加载相邻图片",
                 vs.preloadEnabled
                         ? "已开启 · 左右各预加载 1 张，翻页秒切"
                         : "已关闭 · 翻到才加载（省内存，可能短暂白屏）",
                 vs.preloadEnabled, v -> {
-                    boolean next = !vs.preloadEnabled;
+                    boolean now = com.aliya.hyfilemgr.viewer.ViewerSettings.load(ctx)
+                            .preloadEnabled;
+                    boolean next = !now;
                     com.aliya.hyfilemgr.viewer.ViewerSettings.savePreloadEnabled(ctx, next);
-                    rebuildSettingsContent(this::buildGallerySettings);
+                    setInfoRowSub(preRow[0], next
+                            ? "已开启 · 左右各预加载 1 张，翻页秒切"
+                            : "已关闭 · 翻到才加载（省内存，可能短暂白屏）");
                     UiKit.toast(ctx, next ? "已开启预加载" : "已关闭预加载");
                 });
 
-        addInfoRow(box, "内存上限",
+        final View[] memRow = new View[1];
+        memRow[0] = addInfoRow(box, "内存上限",
                 vs.memoryLimitMb + " MB · 超出后自动降级画质", true, v -> {
                     int[] opts = {512, 1024, 2048};
-                    int cur = vs.memoryLimitMb;
+                    int cur = com.aliya.hyfilemgr.viewer.ViewerSettings.load(ctx)
+                            .memoryLimitMb;
                     int next = opts[0];
                     for (int i = 0; i < opts.length; i++) {
                         if (opts[i] == cur) {
@@ -5575,7 +5615,7 @@ public class FileManagerModule extends HyVqModule {
                         }
                     }
                     com.aliya.hyfilemgr.viewer.ViewerSettings.saveMemoryLimitMb(ctx, next);
-                    rebuildSettingsContent(this::buildGallerySettings);
+                    setInfoRowSub(memRow[0], next + " MB · 超出后自动降级画质");
                     UiKit.toast(ctx, "内存上限：" + next + " MB");
                 });
 

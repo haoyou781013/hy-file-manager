@@ -68,7 +68,9 @@ public final class Exts {
     public static final Set<String> DOC = unmodifiableSet(
             "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "epub",
             "csv", "rtf", "odt", "ods", "odp", "pages", "numbers", "key",
-            "html", "htm", "xml", "json", "log", "chm", "mobi", "azw3", "tex");
+            "html", "htm", "xml", "json", "log", "chm", "mobi", "azw3", "tex",
+            // 配置文件：列表里此前一律显示灰色通用图标
+            "cfg", "conf", "ini", "toml", "yaml", "yml", "properties", "env");
 
     /** 压缩包：用于列表图标，实际可解压格式以 {@code ArchiveExtractor.canExtract} 为准 */
     public static final Set<String> ARCHIVE = unmodifiableSet(
