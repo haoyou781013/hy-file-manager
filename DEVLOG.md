@@ -50,6 +50,26 @@ root 区域（`/data`、`/system`、`/vendor` 等）应用进程没有写权限�
 - 新建文件夹/文件、重命名分别走 `mkdir -p`、`: >`、`mv`
 - 路径单引号包裹并用 `--` 结束选项解析；操作前先 `test -e` 确认存在与目标不冲突
 
+### 修复：Android 6–10 上没有存储权限时列表空白且无提示
+
+完整链路问题（审查 C1/C2/C3）：
+
+- `checkPermission()` 在 API<30 恒返回 true → 全新安装没有 READ 权限时
+  列表空着、提示条被挡住、设置页显示「已授权」
+- `WRITE_EXTERNAL_STORAGE` 被 `maxSdkVersion=28` 截断 → Android 10 上
+  新建/重命名/删除全部 EACCES（MANAGE 要 30 才有效）
+- `takePersistableUriPermission` 无条件要 READ|WRITE，只读 provider
+  整体抛异常并被吞 → 连 READ 都没持久化，重启后挂载消失
+
+修复：
+- Manifest：WRITE 放宽到 29
+- `checkPermission()`：23–29 改查 `checkSelfPermission(READ[/WRITE])`
+- 首次进入且未授权时自动请求一次（偏好记录，不反复弹）
+- 提示条按版本给不同文案/行为（30+ → 所有文件访问；23–29 → 运行时权限）
+- MainActivity 增加 `onRequestPermissionsResult` → 刷新提示条 + 重载列表
+- 设置页「存储读写权限」统一走 `requestStoragePermission()`（29 也请求 WRITE）
+- SAF 持久授权改用 `data.getFlags()` 的实际位；只读目录与失败均有可见提示
+
 ### 新增：搜索结果可回看、点击定位并高亮
 
 - ⋮ 菜单：有搜索结果时多一项「搜索结果：“kw”（N 项）」，点开可重看

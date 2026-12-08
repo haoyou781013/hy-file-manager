@@ -1672,7 +1672,10 @@ public class FileManagerModule extends HyVqModule {
     /** 权限提示条（非拦截）：点击跳转系统授权页 */
     private View buildPermissionBar() {
         TextView bar = new TextView(ctx);
-        bar.setText("⚠ 未开启「所有文件访问」：虚拟视图可浏览，读写受限，点此授权");
+        // 30+ 是「所有文件访问」；23–29 是普通的运行时存储权限
+        bar.setText(Build.VERSION.SDK_INT >= 30
+                ? "⚠ 未开启「所有文件访问」：虚拟视图可浏览，读写受限，点此授权"
+                : "⚠ 未授予存储权限：点此授权，否则看不到文件");
         bar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         bar.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnErrorContainer));
         bar.setBackground(UiKit.rounded(ctx, 14,
@@ -1683,7 +1686,7 @@ public class FileManagerModule extends HyVqModule {
         bar.setLayoutParams(lp);
         int pad = dp(8);
         bar.setPadding(pad, dp(6), pad, dp(6));
-        bar.setOnClickListener(v -> requestAllFilesAccess());
+        bar.setOnClickListener(v -> requestStoragePermission());
         return bar;
     }
 
@@ -1713,6 +1716,7 @@ public class FileManagerModule extends HyVqModule {
     @Override
     public void onResume() {
         refreshPermissionBar();
+        maybeRequestStoragePermissionOnce();
         resumePendingInstall();
     }
 
@@ -1745,6 +1749,61 @@ public class FileManagerModule extends HyVqModule {
      * （Android 10 及以前靠 READ/WRITE_EXTERNAL_STORAGE 就够），
      * 直接拉起会 ActivityNotFound 崩掉。这里显式判断并给出提示。</p>
      */
+    /** 运行时存储权限请求码（与设置页「存储读写权限」共用） */
+    private static final int REQ_STORAGE = 0x2001;
+    private static final String PREF_STORAGE_ASKED = "storage_asked";
+
+    /**
+     * 按系统版本请求存储权限：
+     * 30+ 跳「所有文件访问」设置页；23–29 走运行时权限（29 还要 WRITE）。
+     */
+    private void requestStoragePermission() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            requestAllFilesAccess();
+            return;
+        }
+        Activity act = hostActivity;
+        if (act == null && ctx instanceof Activity) act = (Activity) ctx;
+        if (act == null) {
+            UiKit.toast(ctx, "请在应用界面内授予存储权限");
+            return;
+        }
+        ArrayList<String> perms = new ArrayList<>();
+        perms.add(android.Manifest.permission.READ_EXTERNAL_STORAGE);
+        if (Build.VERSION.SDK_INT <= 29) {
+            perms.add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        }
+        try {
+            act.requestPermissions(perms.toArray(new String[0]), REQ_STORAGE);
+        } catch (Throwable t) {
+            UiKit.toast(ctx, "无法发起权限请求：" + msgOf(t));
+        }
+    }
+
+    /**
+     * 首次进入且未授权时自动请求一次（23–29）。
+     *
+     * <p>用偏好记录「问过一次」，避免每次 onResume 都弹；用户在系统里
+     * 拒绝两次后系统本身也不会再弹，这里只是不主动骚扰。</p>
+     */
+    private void maybeRequestStoragePermissionOnce() {
+        if (Build.VERSION.SDK_INT >= 30) return;   // 30+ 由提示条引导去设置页
+        if (checkPermission()) return;
+        if (fmPrefs().getBoolean(PREF_STORAGE_ASKED, false)) return;
+        fmPrefs().edit().putBoolean(PREF_STORAGE_ASKED, true).apply();
+        requestStoragePermission();
+    }
+
+    /** 权限结果回来 / 从系统设置返回：刷新提示条并重载列表 */
+    public void onPermissionsChanged() {
+        refreshPermissionBar();
+        try {
+            reloadAll();
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("onPermissionsChanged", t);
+        }
+    }
+
     private void requestAllFilesAccess() {
         if (Build.VERSION.SDK_INT < 30) {
             UiKit.toast(ctx, "当前系统不支持「所有文件访问」，请授予存储权限");
@@ -8549,21 +8608,7 @@ public class FileManagerModule extends HyVqModule {
         boolean storageOk = checkPermission();
         addInfoRow(box, "存储读写权限",
                 storageOk ? "已授权" : "未授权",
-                storageOk, v -> {
-                    if (Build.VERSION.SDK_INT >= 23) {
-                        java.util.ArrayList<String> perms = new java.util.ArrayList<>();
-                        perms.add(android.Manifest.permission.READ_EXTERNAL_STORAGE);
-                        if (Build.VERSION.SDK_INT <= 28) {
-                            perms.add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
-                        }
-                        if (ctx instanceof android.app.Activity) {
-                            ((android.app.Activity) ctx).requestPermissions(
-                                    perms.toArray(new String[0]), 0x2001);
-                        } else {
-                            UiKit.toast(ctx, "请在应用内授予存储权限");
-                        }
-                    }
-                });
+                storageOk, v -> requestStoragePermission());
 
         // ③ 安装未知应用（安装 APK 必需）
         //
@@ -18800,7 +18845,16 @@ public class FileManagerModule extends HyVqModule {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             return Environment.isExternalStorageManager();
         }
-        return true;
+        // 23–29：运行时存储权限。旧实现恒返回 true —— 全新安装在 6.0~10 上
+        // 没有 READ 时列表是空的，提示条还被这个 true 挡住，用户只能自己去
+        // 系统设置里翻权限。
+        if (ctx.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        return Build.VERSION.SDK_INT > 29
+                || ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     // ── 工具 ──

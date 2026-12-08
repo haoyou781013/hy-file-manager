@@ -253,15 +253,38 @@ public class MainActivity extends AppCompatActivity {
         if (requestCode != 1005 || resultCode != RESULT_OK || data == null) return;
         android.net.Uri treeUri = data.getData();
         if (treeUri == null) return;
+        // 只读 provider（只读卷、部分网盘）只会给 READ grant。无条件要 READ|WRITE
+        // 会整体抛 SecurityException，连 READ 都保存不下来 —— 重启后挂载直接消失。
+        int takeFlags = data.getFlags()
+                & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                   | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if (takeFlags == 0) takeFlags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION;
         try {
-            getContentResolver().takePersistableUriPermission(
-                    treeUri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                            | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            getContentResolver().takePersistableUriPermission(treeUri, takeFlags);
+            if ((takeFlags & android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) {
+                android.widget.Toast.makeText(this,
+                        "该目录只授予了读取权限（写入会失败）",
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
         } catch (Throwable t) {
             android.util.Log.w("HYSAF", "takePersistableUriPermission failed", t);
+            android.widget.Toast.makeText(this,
+                    "目录授权未能持久化，重启后可能需要重新授权",
+                    android.widget.Toast.LENGTH_LONG).show();
         }
         com.aliya.hyfilemgr.module.FileManagerModule.onSafGrantedStatic();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode,
+                                           String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        // 存储（0x2001）/ 通知（0x2002）：授权后要立刻刷新提示条并重载列表，
+        // 否则用户授完权回来列表还是空的
+        if (requestCode == 0x2001 || requestCode == 0x2002) {
+            if (module != null) module.onPermissionsChanged();
+        }
     }
 
     @Override
