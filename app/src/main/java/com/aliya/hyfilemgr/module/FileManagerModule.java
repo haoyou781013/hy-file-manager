@@ -16596,10 +16596,14 @@ public class FileManagerModule extends HyVqModule {
         final android.app.Dialog dialog = UiKit.glassDialog(ctx, box);
         btns.addView(textButton("关闭", v -> dialog.dismiss()));
 
-        // 保存最近一次结果：⋮ 菜单的「搜索结果」入口据此判断是否显示
+        // 保存最近一次结果：⋮ 菜单的「搜索结果」入口据此判断是否显示。
+        // ⚠ 菜单入口会把 lastSearchResults 本身传进来重看；这里若无条件 clear，
+        // 就会把正在展示的列表清空（表现为「结果：15 项」但列表空白）。
         lastSearchKw = kw;
-        lastSearchResults.clear();
-        lastSearchResults.addAll(results);
+        if (results != lastSearchResults) {
+            lastSearchResults.clear();
+            lastSearchResults.addAll(results);
+        }
 
         for (final FileEntry e : results) {
             int iconRes;
