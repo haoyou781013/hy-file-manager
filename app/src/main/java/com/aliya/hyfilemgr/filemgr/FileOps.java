@@ -296,8 +296,12 @@ public final class FileOps {
             if (parent != null && !parent.exists() && !parent.mkdirs()) {
                 throw new IOException("无法创建目录 " + parent);
             }
+            // 先写 .part 再改名：进程被杀/磁盘满时，目标目录里不会出现
+            // 「正常文件名 + 截断内容」的文件（用户无法分辨哪份是坏的，
+            // 重试还会被 uniqueName 当成既有文件另起名）。
+            final File tmp = new File(dest.getAbsolutePath() + ".part");
             try (InputStream in = new FileInputStream(src);
-                 OutputStream out = new FileOutputStream(dest)) {
+                 OutputStream out = new FileOutputStream(tmp)) {
                 final long total = src.length();
                 // 大文件用 1MB 缓冲：老机器 UFS 上 64KB 的循环开销会吃掉一截吞吐；
                 // 小文件保持 256KB，避免为几 KB 的文件分配 1MB 堆
@@ -318,6 +322,11 @@ public final class FileOps {
                         }
                     }
                 }
+            }
+            if (!tmp.renameTo(dest)) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                throw new IOException("无法写入目标文件：" + dest);
             }
         }
     }

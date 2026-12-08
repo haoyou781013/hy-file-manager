@@ -386,9 +386,22 @@ public final class SafStrategy {
         try {
             String mime = queryMime(ctx, srcDoc);
             if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                if (!dest.exists() && !dest.mkdirs()) throw new IOException("mkdir " + dest);
+                boolean created = !dest.exists();
+                if (created && !dest.mkdirs()) throw new IOException("mkdir " + dest);
+                // ⚠ 读不到子项 ≠ 空目录。旧写法用 listChildren（失败返回空表），
+                // 循环 0 次后返回 true，调用方据此把源目录加入待删列表 →
+                // 目标只剩空壳、源被删、界面报成功（数据永久丢失）。
+                java.util.List<String[]> kids = listChildrenOrNull(ctx, srcDoc);
+                if (kids == null) {
+                    if (created) {
+                        //noinspection ResultOfMethodCallIgnored
+                        dest.delete();      // 只删本次新建的空壳（尚未写入任何内容）
+                    }
+                    if (err != null) err.append("无法读取目录内容 ");
+                    return false;
+                }
                 boolean ok = true;
-                for (String[] c : listChildren(ctx, srcDoc)) {
+                for (String[] c : kids) {
                     if (!copySafToFile(ctx, c[0], new File(dest, c[1]), err)) ok = false;
                 }
                 return ok;

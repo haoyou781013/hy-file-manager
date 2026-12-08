@@ -786,6 +786,8 @@ public class FileManagerModule extends HyVqModule {
     /** 曾经授权成功过的标记：决定启动时是"静默探测"还是"什么都不做"（避免每次冷启动弹授权窗） */
     private static final String PREF_ROOT_EVER = "root_ever_granted";
     private LinearLayout clipBar, opBar;
+    /** 粘贴进行中：防止连点两次在裸线程里并发写同一目标 */
+    private volatile boolean pasting;
     /** 双栏容器 / 右窗格 / 分隔线：窄窗口折叠时要用 */
     private View contentRow, rightPaneView, paneDivider;
     private int lastContentWidth = -1;
@@ -4096,7 +4098,21 @@ public class FileManagerModule extends HyVqModule {
         final List<String> items = new ArrayList<>(clipboard);
         final boolean cut = clipCut;
         final String dest = active.path; // 目标：真实路径或 content:// uri
-        new Thread(() -> {
+        if (dest == null) return;
+        // 虚拟视图没有可写的物理目标：new File("zip://a.zip/") 会被归一化成
+        // 相对路径 zip:/a.zip/…，每个条目都失败，看起来却像权限问题
+        if (dest.startsWith(ArchivePaths.PREFIX_ZIP) || dest.startsWith(PREFIX_TRASH)) {
+            UiKit.toast(ctx, "当前视图不支持粘贴");
+            return;
+        }
+        if (pasting) {
+            UiKit.toast(ctx, "正在粘贴，请稍候…");
+            return;
+        }
+        pasting = true;
+        // 走任务队列：串行执行 + 前台服务保活（裸线程会绕开两者）
+        runTask(() -> {
+          try {
             int ok = 0;
             StringBuilder err = new StringBuilder();
             // 剪切：仅复制成功的 SAF 源才删除（避免失败丢数据）
@@ -4156,7 +4172,9 @@ public class FileManagerModule extends HyVqModule {
                             err.append(baseNameOf(p)).append(' ');
                         }
                     } else {
-                        File f = new File(p);
+                        // 不能直接 new File(p)：Android/data、obb、media 下的真实路径
+                        // 会被 FUSE 拦截，exists() 恒 false —— 表现为静默跳过且无原因
+                        File f = AccessRouter.fileOf(p);
                         if (f.exists()) {
                             File destFile = new File(dest, uniqueName(dest, f.getName(), null));
                             FileOps.CopyProgress cp =
@@ -4165,7 +4183,10 @@ public class FileManagerModule extends HyVqModule {
                             if (cut) {
                                 if (!f.renameTo(destFile)) {
                                     FileOps.copy(f, destFile, cp);
-                                    deleteTree(f);
+                                    java.util.List<String> bad = deleteTreeChecked(f);
+                                    if (!bad.isEmpty()) {
+                                        err.append(baseNameOf(p)).append("（源未删净） ");
+                                    }
                                 }
                             } else {
                                 FileOps.copy(f, destFile, cp);
@@ -4196,7 +4217,10 @@ public class FileManagerModule extends HyVqModule {
                 UiKit.toast(ctx, "粘贴完成：" + fOk + "/" + items.size()
                         + (fErr.isEmpty() ? "" : "，失败：" + fErr.trim()));
             });
-        }, "HyVqFilePaste").start();
+          } finally {
+                pasting = false;
+          }
+        });
     }
 
     /** 剪贴板条目显示名：真实路径取末段；SAF document uri 解码 docId 取末段 */
@@ -12171,7 +12195,11 @@ public class FileManagerModule extends HyVqModule {
                                     continue;
                                 }
                             } else {
-                                deleteTree(f);
+                                java.util.List<String> bad = deleteTreeChecked(f);
+                                if (!bad.isEmpty()) {
+                                    failed.add(nm + "：有 " + bad.size() + " 项未能删除（只读/被占用）");
+                                    continue;
+                                }
                             }
                         }
                         ok++;
@@ -14238,10 +14266,9 @@ public class FileManagerModule extends HyVqModule {
             long mtime = f.lastModified();
             com.aliya.hyfilemgr.filemgr.MagicType.Info info =
                     com.aliya.hyfilemgr.filemgr.MagicType.probe(path, mtime);
-            String head = headHex(path, 16);
             handler.post(() -> {
                 if (detached) return;
-                buildImageInfoDialog(fileName, f, info, head);
+                buildImageInfoDialog(fileName, f, info, null);
             });
         });
     }
@@ -14288,7 +14315,6 @@ public class FileManagerModule extends HyVqModule {
         }
         addApkInfoRow(box, "大小", FileOps.formatSize(f.length()));
         addApkInfoRow(box, "修改时间", FileOps.formatDate(f.lastModified()));
-        addApkInfoRow(box, "文件头", head);
 
         LinearLayout btns = new LinearLayout(ctx);
         btns.setOrientation(LinearLayout.HORIZONTAL);
@@ -14304,26 +14330,6 @@ public class FileManagerModule extends HyVqModule {
         final android.app.Dialog d = UiKit.glassDialog(ctx, box);
         btnClose.setOnClickListener(v -> d.dismiss());
         d.show();
-    }
-
-    /** 读文件头 n 字节，输出「hex  ascii」 */
-    private static String headHex(String path, int n) {
-        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(path, "r")) {
-            int len = (int) Math.min(n, raf.length());
-            if (len <= 0) return "—";
-            byte[] b = new byte[len];
-            raf.readFully(b);
-            StringBuilder hex = new StringBuilder();
-            StringBuilder asc = new StringBuilder();
-            for (byte x : b) {
-                hex.append(String.format(java.util.Locale.US, "%02X ", x));
-                int c = x & 0xFF;
-                asc.append(c >= 0x20 && c < 0x7F ? (char) c : '.');
-            }
-            return hex.toString().trim() + "   " + asc;
-        } catch (Throwable t) {
-            return "—";
-        }
     }
 
     /** API 号 → 「Android 版本 (API n)」 */
@@ -17010,7 +17016,9 @@ public class FileManagerModule extends HyVqModule {
     private void add7zDir(org.apache.commons.compress.archivers.sevenz.SevenZOutputFile sz,
                           File dir, String prefix) throws java.io.IOException {
         File[] fs = dir.listFiles();
-        if (fs == null) return;
+        // 读不到子项 ≠ 空目录：必须失败。旧写法静默跳过整棵子树，
+        // 压缩包缺内容却判成功，勾了「压缩后删除源」就会丢数据。
+        if (fs == null) throw new java.io.IOException("无法读取目录：" + dir);
         for (File f : fs) {
             String entry = prefix.isEmpty() ? f.getName() : prefix + "/" + f.getName();
             if (f.isDirectory()) add7zDir(sz, f, entry);
@@ -17036,7 +17044,9 @@ public class FileManagerModule extends HyVqModule {
     private void addTarDir(org.apache.commons.compress.archivers.tar.TarArchiveOutputStream tar,
                            File dir, String prefix) throws java.io.IOException {
         File[] fs = dir.listFiles();
-        if (fs == null) return;
+        // 读不到子项 ≠ 空目录：必须失败。旧写法静默跳过整棵子树，
+        // 压缩包缺内容却判成功，勾了「压缩后删除源」就会丢数据。
+        if (fs == null) throw new java.io.IOException("无法读取目录：" + dir);
         for (File f : fs) {
             String entry = prefix.isEmpty() ? f.getName() : prefix + "/" + f.getName();
             if (f.isDirectory()) {
@@ -17076,7 +17086,9 @@ public class FileManagerModule extends HyVqModule {
     private void zipDir(File dir, String entryBase, java.util.zip.ZipOutputStream zos)
             throws java.io.IOException {
         File[] fs = dir.listFiles();
-        if (fs == null) return;
+        // 读不到子项 ≠ 空目录：必须失败。旧写法静默跳过整棵子树，
+        // 压缩包缺内容却判成功，勾了「压缩后删除源」就会丢数据。
+        if (fs == null) throw new java.io.IOException("无法读取目录：" + dir);
         for (File f : fs) {
             String entry = entryBase + "/" + f.getName();
             if (f.isDirectory()) zipDir(f, entry, zos);
@@ -18579,12 +18591,24 @@ public class FileManagerModule extends HyVqModule {
      * <p>另外把栈递归改成显式栈：深目录（几千层）不会 StackOverflow。</p>
      */
     private void deleteTree(File f) {
-        if (f == null) return;
+        deleteTreeChecked(f);
+    }
+
+    /**
+     * 删除目录树，返回**未能删除**的路径（空列表 = 全部成功）。
+     *
+     * <p>旧实现忽略每次 {@code delete()} 的返回值：只读文件、FUSE 占用、
+     * 目录里 {@code listFiles()==null} 时删掉一部分也会被调用方当成「已删除」，
+     * 跨分区剪切因此可能丢源而不报错。关键路径（物理删除、剪切删源）
+     * 必须用这个版本并上报失败条目。</p>
+     */
+    private java.util.List<String> deleteTreeChecked(File f) {
+        java.util.List<String> failed = new java.util.ArrayList<>();
+        if (f == null) return failed;
         // 非目录（含符号链接）直接删。delete() 对 symlink 只移除链接，不动目标。
         if (!f.isDirectory() || isSymlink(f)) {
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
-            return;
+            if (!f.delete() && f.exists()) failed.add(f.getAbsolutePath());
+            return failed;
         }
         // 显式栈，避免深目录栈溢出
         java.util.ArrayDeque<File> stack = new java.util.ArrayDeque<>();
@@ -18593,26 +18617,27 @@ public class FileManagerModule extends HyVqModule {
         while (!stack.isEmpty()) {
             File cur = stack.pop();
             if (isSymlink(cur)) {
-                //noinspection ResultOfMethodCallIgnored
-                cur.delete();
+                if (!cur.delete() && cur.exists()) failed.add(cur.getAbsolutePath());
                 continue;
             }
             if (cur.isDirectory()) {
                 dirs.add(cur);           // 目录最后删（子项先删）
                 File[] ch = cur.listFiles();
-                if (ch != null) {
+                if (ch == null) {
+                    failed.add(cur.getAbsolutePath() + "（无法读取目录内容）");
+                } else {
                     for (File c : ch) stack.push(c);
                 }
             } else {
-                //noinspection ResultOfMethodCallIgnored
-                cur.delete();
+                if (!cur.delete() && cur.exists()) failed.add(cur.getAbsolutePath());
             }
         }
         // 逆序删目录：先深后浅
         for (int i = dirs.size() - 1; i >= 0; i--) {
-            //noinspection ResultOfMethodCallIgnored
-            dirs.get(i).delete();
+            File d = dirs.get(i);
+            if (!d.delete() && d.exists()) failed.add(d.getAbsolutePath());
         }
+        return failed;
     }
 
     /**
