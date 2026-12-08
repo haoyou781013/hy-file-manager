@@ -556,10 +556,6 @@ public class FileManagerModule extends HyVqModule {
     private static final int ANIM_STAGGER_ITEM = 90;
     /** stagger 相邻间隔：官方上限 20ms，取 12ms 留余量 */
     /** 列表项动画时长（DefaultItemAnimator；Material 3 duration token） */
-    private static final int ANIM_ITEM_ADD = 110;
-    private static final int ANIM_ITEM_REMOVE = 110;
-    private static final int ANIM_ITEM_MOVE = 110;
-    private static final int ANIM_ITEM_CHANGE = 80;
 
     private static final int ANIM_STAGGER_STEP = 12;
     /** stagger 总延迟上限：官方 >400ms 被感知为慢，收敛到 150ms */
@@ -944,27 +940,8 @@ public class FileManagerModule extends HyVqModule {
      * 此时应跳过所有自定义动效。</p>
      */
     private void refreshAnimScale() {
-        try {
-            animScale = android.provider.Settings.Global.getFloat(
-                    ctx.getContentResolver(),
-                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-        } catch (Throwable t) {
-            animScale = 1f;   // 读不到就当正常值，不要因设置读取失败而瘫痪动效
-        }
-        // 注意：android.jar 里**没有** AccessibilityManager.isReduceMotionEnabled()
-        // （那是 Compose 的 LocalMotionDurationScale，不是平台 API）。
-        // 平台侧只有下面三个 Global 缩放值，任一为 0 即视为「用户要求无动画」。
-        try {
-            float win = android.provider.Settings.Global.getFloat(
-                    ctx.getContentResolver(),
-                    android.provider.Settings.Global.WINDOW_ANIMATION_SCALE, 1f);
-            float trans = android.provider.Settings.Global.getFloat(
-                    ctx.getContentResolver(),
-                    android.provider.Settings.Global.TRANSITION_ANIMATION_SCALE, 1f);
-            if (win <= 0f && trans <= 0f) animScale = 0f;
-        } catch (Throwable t) {
-            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("refreshAnimScale", t);
-        }
+        // 具体读取逻辑收在 Motion 里（ui/Motion.java），模块只保留缓存字段
+        animScale = com.aliya.hyfilemgr.ui.Motion.scale(ctx);
     }
 
     /** 恢复**用户偏好**（排序 / 是否显示隐藏文件）。
@@ -1894,10 +1871,15 @@ public class FileManagerModule extends HyVqModule {
         // 「Called attach on a child which is not detached」崩溃。
         androidx.recyclerview.widget.DefaultItemAnimator ia =
                 new androidx.recyclerview.widget.DefaultItemAnimator();
-        ia.setAddDuration(ANIM_ITEM_ADD);
-        ia.setRemoveDuration(ANIM_ITEM_REMOVE);
-        ia.setMoveDuration(ANIM_ITEM_MOVE);
-        ia.setChangeDuration(ANIM_ITEM_CHANGE);
+        // 时长来自 Tokens，并按系统「动画缩放」折算：用户关闭动画时时长 0
+        ia.setAddDuration(com.aliya.hyfilemgr.ui.Motion.scaled(
+                com.aliya.hyfilemgr.ui.Tokens.MOTION_STANDARD, animScale));
+        ia.setRemoveDuration(com.aliya.hyfilemgr.ui.Motion.scaled(
+                com.aliya.hyfilemgr.ui.Tokens.MOTION_STANDARD, animScale));
+        ia.setMoveDuration(com.aliya.hyfilemgr.ui.Motion.scaled(
+                com.aliya.hyfilemgr.ui.Tokens.MOTION_STANDARD, animScale));
+        ia.setChangeDuration(com.aliya.hyfilemgr.ui.Motion.scaled(
+                com.aliya.hyfilemgr.ui.Tokens.MOTION_CONTENT, animScale));
         rv.setItemAnimator(ia);
         if (gridMode) {
             rv.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(ctx, 3));
