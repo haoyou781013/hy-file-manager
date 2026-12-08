@@ -81,7 +81,7 @@ public final class ThumbLoader {
     private static final AtomicInteger COUNTER = new AtomicInteger();
 
     /** 缩略图生成算法版本；改变图标/裁剪方式时 +1 即可让旧缓存失效 */
-    private static final int THUMB_VERSION = 4;
+    private static final int THUMB_VERSION = 5;
 
     /**
      * 图标专用池（APK / EXE / ICO）。
@@ -650,7 +650,14 @@ public final class ThumbLoader {
         File f = diskFile(ctx, key);
         if (f == null) return;
         try (FileOutputStream out = new FileOutputStream(f)) {
-            b.compress(Bitmap.CompressFormat.JPEG, 85, out);
+            // 带透明通道的位图（APK/EXE/ICO 图标的圆角与裁边）必须用 PNG：
+            // JPEG 无 alpha，透明角会被编码成黑色 —— 表现为「内存命中时是圆角、
+            // 重启后从磁盘读出的却是黑角方块」。
+            if (b.hasAlpha()) {
+                b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            } else {
+                b.compress(Bitmap.CompressFormat.JPEG, 85, out);
+            }
         } catch (Throwable ignored) {
         }
         // 累加估算值：trimDiskThrottled 靠它判超限。

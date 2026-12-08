@@ -542,13 +542,9 @@ public class FileManagerModule extends HyVqModule {
     //   官方阈值：入场 225ms、离场 195ms、>400ms 被感知为慢
     // ══════════════════════════════════════════════════════════
     /** 列表项 add（M3 short3） */
-    private static final int ANIM_ITEM_ADD = 150;
     /** 列表项 remove（M3 short3） */
-    private static final int ANIM_ITEM_REMOVE = 150;
     /** 列表项 move（M3 short3） */
-    private static final int ANIM_ITEM_MOVE = 150;
     /** 列表项 change（M3 short2） */
-    private static final int ANIM_ITEM_CHANGE = 100;
 
     /** stagger 单项快照时长（M3 short2 的一半，保持轻盈） */
     private static final int ANIM_STAGGER_ITEM = 90;
@@ -1851,16 +1847,10 @@ public class FileManagerModule extends HyVqModule {
         p.adapter.setDensity(fmActiveDensity());
         p.adapter.setRowAlpha(fmActiveRowAlpha());
         rv.setAdapter(p.adapter);
-        // 列表项动画：淡入淡出 + 位移，比默认更柔和
-        // 时长取自 Material 3 duration token（不用 180/160 这类散值）：
-        //   add/remove/move = short3(150)，change = short2(100)
-        androidx.recyclerview.widget.DefaultItemAnimator ia =
-                new androidx.recyclerview.widget.DefaultItemAnimator();
-        ia.setAddDuration(ANIM_ITEM_ADD);
-        ia.setRemoveDuration(ANIM_ITEM_REMOVE);
-        ia.setMoveDuration(ANIM_ITEM_MOVE);
-        ia.setChangeDuration(ANIM_ITEM_CHANGE);
-        rv.setItemAnimator(ia);
+        // 列表项动画由 buildPane 顶部设置的 SlideItemAnimator 驱动。
+        // ⚠ 这里**不要**再 setItemAnimator：之前这里挂了 DefaultItemAnimator，
+        // 把 SlideItemAnimator 整个覆盖掉，导致错峰/方向参数全是死代码，
+        // 切目录只剩默认淡入（用户反馈的「看不到文件移动」即此）。
         rv.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(RecyclerView rv, int state) {

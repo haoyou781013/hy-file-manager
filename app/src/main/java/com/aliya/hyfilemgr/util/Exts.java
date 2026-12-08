@@ -36,7 +36,9 @@ public final class Exts {
     /** 图片：可交给内置图片查看器与缩略图解码器 */
     public static final Set<String> IMAGE = unmodifiableSet(
             "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "svg",
-            "ico", "tif", "tiff", "raw", "cr2", "nef", "arw", "dng", "psd", "ai");
+            // psd/ai 已移到 DESIGN（设计文件，不能按图片解码）；
+            // raw 留在这里（相机 RAW 更常见），真正的磁盘 raw 镜像靠魔数识别
+            "ico", "tif", "tiff", "raw", "cr2", "nef", "arw", "dng");
 
     /**
      * 视频：可交给内置播放器。
@@ -79,7 +81,9 @@ public final class Exts {
      * 但 ISO9660 不是 zip —— 浏览必然失败，已移出。</p>
      */
     public static final Set<String> IMAGE_DISK = unmodifiableSet(
-            "img", "iso", "bin", "raw", "sparse", "vmdk", "vhd", "vhdx",
+            // raw 不在此列：相机 RAW 也在 IMAGE 里，靠 MagicType 的魔数（GPT/MBR/ext4）
+            // 才能真正区分「磁盘镜像」与「相机原始照片」
+            "img", "iso", "bin", "sparse", "vmdk", "vhd", "vhdx",
             "qcow2", "vdi", "wim", "esd", "dmg");
 
     /** 安装包变体：与 apk 同族，列表沿用 apk 图标 */

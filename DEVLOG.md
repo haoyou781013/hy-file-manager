@@ -50,6 +50,26 @@ root 区域（`/data`、`/system`、`/vendor` 等）应用进程没有写权限�
 - 新建文件夹/文件、重命名分别走 `mkdir -p`、`: >`、`mv`
 - 路径单引号包裹并用 `--` 结束选项解析；操作前先 `test -e` 确认存在与目标不冲突
 
+### 修复：目录切换动画一直没有生效
+
+`buildPane` 先把 `SlideItemAnimator` 挂到 RecyclerView，随后又被一段
+`DefaultItemAnimator` 覆盖——错峰、方向、时长全是作用在未挂载实例上的死代码，
+实际切目录只有默认淡入。已删除覆盖块（连同 4 个不再使用的时长常量），
+`SlideItemAnimator` 从本版起真正生效。
+
+### 修复：图标透明角变黑
+
+APK/EXE/ICO 图标是带圆角的透明位图，磁盘缓存却统一用 JPEG 写盘（无 alpha），
+于是「内存命中时圆角、重启后黑角方块」。现在带 alpha 的位图写 PNG。
+缓存版本 4 → 5，旧的黑角缓存自动失效。
+
+### 修复：psd / ai / raw 的分类冲突
+
+`IMAGE` 集合本来就含 `psd`、`ai`、`raw`，导致新加的 `isDesign`/`isImageDisk`
+分支永远不可达（psd/ai 显示图片图标、raw 用不到磁盘配色）。
+现在 psd/ai 移入设计文件、raw 保留为图片（相机 RAW 更常见），
+磁盘 raw 镜像由魔数识别区分。
+
 ### 修复：审查批次 1——三处「数据不完整却删源」的路径
 
 - **SAF 目录读不到子项被当空目录**：`copySafToFile` 改用 `listChildrenOrNull`，
