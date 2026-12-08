@@ -549,6 +549,12 @@ public class FileManagerModule extends HyVqModule {
     /** stagger 单项快照时长（M3 short2 的一半，保持轻盈） */
     private static final int ANIM_STAGGER_ITEM = 90;
     /** stagger 相邻间隔：官方上限 20ms，取 12ms 留余量 */
+    /** 列表项动画时长（DefaultItemAnimator；Material 3 duration token） */
+    private static final int ANIM_ITEM_ADD = 150;
+    private static final int ANIM_ITEM_REMOVE = 150;
+    private static final int ANIM_ITEM_MOVE = 150;
+    private static final int ANIM_ITEM_CHANGE = 100;
+
     private static final int ANIM_STAGGER_STEP = 12;
     /** stagger 总延迟上限：官方 >400ms 被感知为慢，收敛到 150ms */
     private static final int ANIM_STAGGER_MAX_DELAY = 150;
@@ -1790,12 +1796,18 @@ public class FileManagerModule extends HyVqModule {
     /** 构建单窗格：独立 RecyclerView + 适配器 + 滚动监听（滚动即激活本窗格，对齐 MT） */
     private View buildPane(final Pane p) {
         RecyclerView rv = new RecyclerView(ctx);
-        // ⚠ 不用自定义 ItemAnimator：目录切换是「整表替换」，
-        // DiffUtil 一次性派发大量 remove/add，ItemAnimator 与 RecyclerView 的
-        // tmpDetached 状态很容易错位，实测稳定复现
-        // 「Called attach on a child which is not detached」崩溃（两次）。
-        // 过渡观感改用容器级动画（不碰 RecyclerView 的 item 状态机）。
-        rv.setItemAnimator(null);
+        // 用系统 DefaultItemAnimator（淡入淡出 + 位移）。
+        // ⚠ **不要**换成自定义 ItemAnimator：目录切换是整表替换，
+        // DiffUtil 一次派发大量 remove/add 时，自定义实现的收尾时序会与
+        // RecyclerView 的 tmpDetached 状态错位，实测稳定复现
+        // 「Called attach on a child which is not detached」崩溃。
+        androidx.recyclerview.widget.DefaultItemAnimator ia =
+                new androidx.recyclerview.widget.DefaultItemAnimator();
+        ia.setAddDuration(ANIM_ITEM_ADD);
+        ia.setRemoveDuration(ANIM_ITEM_REMOVE);
+        ia.setMoveDuration(ANIM_ITEM_MOVE);
+        ia.setChangeDuration(ANIM_ITEM_CHANGE);
+        rv.setItemAnimator(ia);
         if (gridMode) {
             rv.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(ctx, 3));
         } else {
@@ -3318,9 +3330,8 @@ public class FileManagerModule extends HyVqModule {
 
         // ── 绑定数据 + 位置恢复 + 过渡动画 ──
         //
-        // 目录切换不放 item 动画：自定义 ItemAnimator 在整表替换时会稳定触发
-        // RecyclerView 的 ChildHelper 断言崩溃；手动遍历子 View 又会因复用残留
-        // translationX 导致错位。过渡观感另行用容器级动画实现（不碰 item 状态机）。
+        // 目录切换使用系统 DefaultItemAnimator 的淡入淡出；
+        // 自定义 ItemAnimator 在整表替换时会稳定触发 ChildHelper 断言崩溃。
         //
         // 方向：新路径比上次深 = 进入（新行从右滑入），变浅 = 返回（从左滑入）。
         final boolean forward = p.lastAnimPath == null
