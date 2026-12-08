@@ -787,6 +787,7 @@ public final class UiKit {
     }
 
     /** 状态栏像素高度：优先 WindowInsets，回退资源值（与模块 statusBarHeight 同策略） */
+    @android.annotation.SuppressLint({"InternalInsetResource", "DiscouragedApi"})
     private static int statusBarPx(Context context) {
         try {
             if (context instanceof android.app.Activity) {

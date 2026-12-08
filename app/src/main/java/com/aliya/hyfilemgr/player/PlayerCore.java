@@ -126,6 +126,8 @@ public final class PlayerCore {
      * <p>用 Application context，不会泄漏 Activity。由 MediaPlayerActivity /
      * 音频弹窗在首次播放前调用 {@link #init}。</p>
      */
+    // 只存 Application context，不会泄漏 Activity
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private static volatile Context HOLDER;
 
     /** 首次使用前调用一次（传 Application context） */

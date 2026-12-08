@@ -39,6 +39,8 @@ public final class CrashHandler implements Thread.UncaughtExceptionHandler {
     /** 最多保留的日志份数 */
     private static final int MAX_KEEP = 20;
 
+    // 只存 Application context，不会泄漏 Activity
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private static Context appCtx;
     private static Thread.UncaughtExceptionHandler previous;
 

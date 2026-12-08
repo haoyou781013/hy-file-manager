@@ -113,6 +113,8 @@ public final class RootPrivilege implements Privilege {
     private static final String ST_NONE = "none";
 
     /** 应用 context（持久化状态与包名探测用），由 {@link #init} 注入 */
+    // 只存 Application context，不会泄漏 Activity
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private static Context appCtx;
 
     /** 应用启动时调用一次：注入 context 并按上次状态决定要不要自动申请 */

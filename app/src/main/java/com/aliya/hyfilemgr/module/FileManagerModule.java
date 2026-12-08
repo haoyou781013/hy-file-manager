@@ -13610,7 +13610,8 @@ public class FileManagerModule extends HyVqModule {
         final EditText et = new EditText(ctx);
         File cur = currentEditTab.file;
         String dir = (cur != null && cur.getParent() != null)
-                ? cur.getParent() : "/sdcard";
+                ? cur.getParent()
+                : android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
         et.setText(dir + "/" + (cur != null ? cur.getName() : "untitled.txt"));
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         et.setSingleLine(true);
@@ -14402,6 +14403,8 @@ public class FileManagerModule extends HyVqModule {
         return ver == null ? "API " + api : "Android " + ver + " (API " + api + ")";
     }
 
+    // 数据目录是给用户看的真实路径（root 视角），不是 App 实际访问用的路径
+    @android.annotation.SuppressLint("SdCardPath")
     private ApkInfo readApkInfo(String path) {
         try {
             android.content.pm.PackageManager pm = ctx.getPackageManager();
@@ -18915,6 +18918,9 @@ public class FileManagerModule extends HyVqModule {
      * 部分 ROM 的 {@code status_bar_height} 在深色/刘海屏下与实际不符，
      * 而 insets 又不总能从非 attach 状态的 View 取到。</p>
      */
+    // 资源值只是没有 insets 时的近似（ColorOS 上偏小）；真实高度由
+    // applyStatusBarInset() 在 attach 后修正，这里保留回退是刻意的
+    @android.annotation.SuppressLint({"InternalInsetResource", "DiscouragedApi"})
     private int statusBarHeight() {
         // ① 首选 WindowInsets（最准，含刘海/挖孔的真实高度）
         try {

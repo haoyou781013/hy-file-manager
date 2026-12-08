@@ -740,6 +740,8 @@ public final class ThumbLoader {
     }
 
     // APK 解码需要 Context，用静态持有（Application 级，不会泄漏）
+    // 只存 Application context，不会泄漏 Activity
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private static volatile Context HOLDER;
 
     /** 首次使用前调用一次（传 Application context） */

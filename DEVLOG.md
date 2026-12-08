@@ -123,6 +123,9 @@ APK / EXE / ICO 显示真实图标：裁掉透明边、圆角方形、独立线�
   `unzipByName`、`isCompleteApk`、旧相册路径读写、旧权限页入口、
   播放器旧文案数组、`ANIM_DIR_*`、`PREF_ROOT_EVER` 等）
 - 修正一处引用「不存在方法」的注释，避免按注释去找实现
+- lint 收口：状态栏资源回退与静态 Context 字段加 `@SuppressLint` 并注明原因
+  （前者是有意回退，后者只存 Application context）；「另存为」默认目录
+  不再硬编码 `/sdcard`，改用 `Environment.getExternalStorageDirectory()`
 
 ---
 
