@@ -43,6 +43,9 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
         setRemoveDuration(REMOVE_MS);
         setMoveDuration(ADD_MS);
         setChangeDuration(ADD_MS);
+        // 不做 change 动画：目录切换是整表替换，change 与 add/remove 并存时
+        // 收尾时序很难保证，直接禁用
+        setSupportsChangeAnimations(false);
     }
 
     /** 切换方向：1 = 进入（从右滑入），-1 = 返回（从左滑入） */
@@ -71,18 +74,15 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
 
     @Override
     public void runPendingAnimations() {
-        final List<RecyclerView.ViewHolder> removes = new ArrayList<>(pendingRemoves);
-        final List<RecyclerView.ViewHolder> adds = new ArrayList<>(pendingAdds);
-        pendingRemoves.clear();
-        pendingAdds.clear();
-
-        for (int i = 0; i < removes.size(); i++) {
-            startRemove(removes.get(i), Math.min(i, MAX_STAGGER) * STEP_MS);
+        // 逐条 remove(0)，期间被 endAnimation 收尾的条目不会被重复启动
+        final long addStart = pendingRemoves.isEmpty() ? 0 : REMOVE_MS / 2;
+        int i = 0;
+        while (!pendingRemoves.isEmpty()) {
+            startRemove(pendingRemoves.remove(0), Math.min(i++, MAX_STAGGER) * STEP_MS);
         }
-        // 新增在移除之后稍晚开始：视觉上「旧行先退，新行再进」
-        final long addStart = removes.isEmpty() ? 0 : REMOVE_MS / 2;
-        for (int i = 0; i < adds.size(); i++) {
-            startAdd(adds.get(i), addStart + Math.min(i, MAX_STAGGER) * STEP_MS);
+        i = 0;
+        while (!pendingAdds.isEmpty()) {
+            startAdd(pendingAdds.remove(0), addStart + Math.min(i++, MAX_STAGGER) * STEP_MS);
         }
     }
 
@@ -96,9 +96,9 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
                 .setStartDelay(delay)
                 .setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> {
+                    if (!runningRemoves.remove(holder)) return;  // 已被 endAnimation 收尾
                     v.setAlpha(1f);
                     v.setTranslationX(0f);
-                    runningRemoves.remove(holder);
                     dispatchRemoveFinished(holder);
                     dispatchAnimationFinished(holder);
                 })
@@ -115,9 +115,9 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
                 .setStartDelay(delay)
                 .setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> {
+                    if (!runningAdds.remove(holder)) return;
                     v.setAlpha(1f);
                     v.setTranslationX(0f);
-                    runningAdds.remove(holder);
                     dispatchAddFinished(holder);
                     dispatchAnimationFinished(holder);
                 })
@@ -174,63 +174,72 @@ public final class SlideItemAnimator extends SimpleItemAnimator {
     public void endAnimation(@NonNull RecyclerView.ViewHolder item) {
         final View v = item.itemView;
         v.animate().cancel();
+        boolean ended = false;
         if (pendingAdds.remove(item)) {
             v.setAlpha(1f);
             v.setTranslationX(0f);
             dispatchAddFinished(item);
+            ended = true;
         }
         if (pendingRemoves.remove(item)) {
             dispatchRemoveFinished(item);
+            ended = true;
         }
         if (runningAdds.remove(item)) {
             v.setAlpha(1f);
             v.setTranslationX(0f);
             dispatchAddFinished(item);
+            ended = true;
         }
         if (runningRemoves.remove(item)) {
             v.setAlpha(1f);
             v.setTranslationX(0f);
             dispatchRemoveFinished(item);
+            ended = true;
         }
         if (runningMoves.remove(item)) {
             v.setTranslationY(0f);
             dispatchMoveFinished(item);
+            ended = true;
         }
-        dispatchAnimationFinished(item);
+        // ⚠ 只有真的结束了一个动画才能派发 animationFinished。
+        // 无条件派发会让 RecyclerView 认为该 holder 已收尾（从 hidden 列表移除），
+        // 随后 layout 时 attach 一个未 detach 的 child：
+        // 「Called attach on a child which is not detached」崩溃。
+        if (ended) dispatchAnimationFinished(item);
     }
 
     @Override
     public void endAnimations() {
-        for (RecyclerView.ViewHolder h : new ArrayList<>(pendingRemoves)) {
-            dispatchRemoveFinished(h);
+        while (!pendingRemoves.isEmpty()) {
+            dispatchRemoveFinished(pendingRemoves.remove(0));
         }
-        for (RecyclerView.ViewHolder h : new ArrayList<>(pendingAdds)) {
+        while (!pendingAdds.isEmpty()) {
+            RecyclerView.ViewHolder h = pendingAdds.remove(0);
             h.itemView.setAlpha(1f);
             h.itemView.setTranslationX(0f);
             dispatchAddFinished(h);
         }
-        for (RecyclerView.ViewHolder h : new ArrayList<>(runningRemoves)) {
+        while (!runningRemoves.isEmpty()) {
+            RecyclerView.ViewHolder h = runningRemoves.remove(0);
             h.itemView.animate().cancel();
             h.itemView.setAlpha(1f);
             h.itemView.setTranslationX(0f);
             dispatchRemoveFinished(h);
         }
-        for (RecyclerView.ViewHolder h : new ArrayList<>(runningAdds)) {
+        while (!runningAdds.isEmpty()) {
+            RecyclerView.ViewHolder h = runningAdds.remove(0);
             h.itemView.animate().cancel();
             h.itemView.setAlpha(1f);
             h.itemView.setTranslationX(0f);
             dispatchAddFinished(h);
         }
-        for (RecyclerView.ViewHolder h : new ArrayList<>(runningMoves)) {
+        while (!runningMoves.isEmpty()) {
+            RecyclerView.ViewHolder h = runningMoves.remove(0);
             h.itemView.animate().cancel();
             h.itemView.setTranslationY(0f);
             dispatchMoveFinished(h);
         }
-        pendingAdds.clear();
-        pendingRemoves.clear();
-        runningAdds.clear();
-        runningRemoves.clear();
-        runningMoves.clear();
         dispatchAnimationsFinished();
     }
 

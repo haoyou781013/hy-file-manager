@@ -50,6 +50,22 @@ root 区域（`/data`、`/system`、`/vendor` 等）应用进程没有写权限�
 - 新建文件夹/文件、重命名分别走 `mkdir -p`、`: >`、`mv`
 - 路径单引号包裹并用 `--` 结束选项解析；操作前先 `test -e` 确认存在与目标不冲突
 
+### 修复：切换目录崩溃（Called attach on a child which is not detached）
+
+SlideItemAnimator 的 `endAnimation` 末尾**无条件**调用 `dispatchAnimationFinished`：
+每次 `animateAdd/Remove` 开头的 `endAnimation` 都会给一个并没有在动画的 holder
+派发「动画结束」。RecyclerView 据此把它从 hidden 列表移除，随后 layout 又 attach
+这个未 detach 的 child → 直接崩溃（release 混淆栈 `w1.J.b` / `Z1.a.c`）。
+
+按 `SimpleItemAnimator` 契约修正：
+- 只有真的从某个动画集合里移除成功，才派发对应的 `dispatchXxxFinished`
+- `dispatchAnimationFinished` 仅在「至少结束了一个动画」时调用
+- 动画的 `withEndAction` 用 `runningXxx.remove(holder)` 的返回值判断，
+  已被 `endAnimation` 收尾的不再重复派发
+- `runPendingAnimations` / `endAnimations` 改为逐条 `remove(0)`，
+  期间被收尾的条目不会被重复启动或重复派发
+- 关闭 change 动画（`setSupportsChangeAnimations(false)`）
+
 ### 修复：目录切换动画一直没有生效
 
 `buildPane` 先把 `SlideItemAnimator` 挂到 RecyclerView，随后又被一段
