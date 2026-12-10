@@ -115,6 +115,21 @@ APK / EXE / ICO 显示真实图标：裁掉透明边、圆角方形、独立线�
 - 内置文件选择器等列表的 emoji 图标换成矢量图标
 - 搜索曾出现「结果 N 项但列表空白」（保存最近结果时清空了正在展示的列表）
 
+### 修复：审查批次 5（12 项）
+
+- 图标 / ICO 解析按外部声明长度预分配 → 加 8MB / 16MB 上限（伪造头不再可能 OOM）
+- 缩略图磁盘缓存改 `.tmp` + rename（进程被杀不再留损坏的半截图）
+- 缩略图缓存键路径归一（`/sdcard` 与 `/storage/emulated/0` 不再各存一份）
+- `ExifInterface(InputStream)` 关流（每次看信息层漏一个 fd）
+- 退出时 ZIP 缓存清理移后台线程（300MB 递归不再卡主线程）
+- 搜索完成回调校验 detach（模块销毁后不再弹结果）
+- 播放器切集预解析改单线程池 + 序号快速退出（裸线程不可取消）
+- 外置 SD 卡在 Android 7–10 上列不出来 → 用 `getExternalFilesDirs` 反推卷根
+- 双窗格初始路径改用 `Environment.getExternalStorageDirectory()`
+- Markdown 行内代码正则预编译（长文档不再每段 compile）
+- 右栏 APK 图标不加载：取消两栏共享 RecycledViewPool
+  （同一 ViewHolder 交叉复用，同文件缩略图请求互相覆盖）
+
 ### 内部调整（不影响界面）
 
 - 新增 `ui/Tokens`（间距/圆角/字号/时长）与 `ui/Motion`（动画缩放折算）
