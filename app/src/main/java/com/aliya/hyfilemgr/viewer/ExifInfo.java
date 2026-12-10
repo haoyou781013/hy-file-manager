@@ -59,7 +59,12 @@ public final class ExifInfo {
         ExifInterface exif = null;
         try {
             if (src.kind == ViewerSource.Kind.URI) {
-                exif = new ExifInterface(ctx.getContentResolver().openInputStream(Uri.parse(path)));
+                // InputStream 必须显式关闭：ExifInterface(InputStream) 不会替你关，
+                // 每次打开信息层都漏一个 fd
+                try (java.io.InputStream is =
+                             ctx.getContentResolver().openInputStream(Uri.parse(path))) {
+                    if (is != null) exif = new ExifInterface(is);
+                }
             } else {
                 exif = new ExifInterface(path);
             }

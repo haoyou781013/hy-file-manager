@@ -100,7 +100,8 @@ public final class IcoDecoder {
                 bestW = w; bestH = h; bestLen = len; bestOff = off; bestBpp = bpp;
             }
         }
-        if (bestLen <= 0 || bestOff <= 0) return null;
+        // 目录项里的长度是外部数据：过大直接拒绝，不按它分配
+        if (bestLen <= 0 || bestOff <= 0 || bestLen > 16 * 1024 * 1024) return null;
 
         byte[] img = new byte[bestLen];
         raf.seek(bestOff);

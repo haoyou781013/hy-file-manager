@@ -649,7 +649,11 @@ public final class ThumbLoader {
     private static void writeDisk(Context ctx, String key, Bitmap b) {
         File f = diskFile(ctx, key);
         if (f == null) return;
-        try (FileOutputStream out = new FileOutputStream(f)) {
+        // 先写 .tmp 再 rename：直接写目标文件时，进程被杀会留下半截 PNG/JPEG，
+        // 下次会被当成有效缓存读到损坏图片
+        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+        boolean ok = false;
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
             // 带透明通道的位图（APK/EXE/ICO 图标的圆角与裁边）必须用 PNG：
             // JPEG 无 alpha，透明角会被编码成黑色 —— 表现为「内存命中时是圆角、
             // 重启后从磁盘读出的却是黑角方块」。
@@ -658,7 +662,17 @@ public final class ThumbLoader {
             } else {
                 b.compress(Bitmap.CompressFormat.JPEG, 85, out);
             }
+            out.flush();
+            out.getFD().sync();
+            ok = true;
         } catch (Throwable ignored) {
+        }
+        if (ok && !tmp.renameTo(f)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        } else if (!ok) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
         }
         // 累加估算值：trimDiskThrottled 靠它判超限。
         //

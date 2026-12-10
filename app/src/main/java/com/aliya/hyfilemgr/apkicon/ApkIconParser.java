@@ -166,7 +166,11 @@ public final class ApkIconParser {
         ZipEntry e = zf.getEntry(name);
         if (e == null) return null;
         try (InputStream is = zf.getInputStream(e)) {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream(Math.max(1024, (int) e.getSize()));
+            // 预分配大小必须封顶：zip 头里的 size 可以是伪造/损坏的极大值，
+            // 直接按它 new 会 OOM（图标资源正常远小于 8MB）
+            long declared = e.getSize();
+            int cap = (int) Math.min(8L * 1024 * 1024, Math.max(1024L, declared));
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(cap);
             byte[] buf = new byte[8192];
             int n;
             while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);

@@ -893,8 +893,16 @@ public class FileManagerModule extends HyVqModule {
         // 应用退出时清空 ZIP 解出缓存（用户要求：退出即销毁）。
         // per-archive 追踪在退出包时已逐个清，这里是兜底——
         // 应对「用户一直待在包里就直接杀 App」的场景。
+        // 300MB 级缓存递归删除不能放主线程：退出时主线程被 IO 卡住会 ANR
         try {
-            com.aliya.hyfilemgr.archive.ZipCache.clearAll(ctx);
+            final android.content.Context appCtx = ctx;
+            new Thread(() -> {
+                try {
+                    com.aliya.hyfilemgr.archive.ZipCache.clearAll(appCtx);
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallow("退出时清理 ZIP 缓存", t);
+                }
+            }, "HyZipCacheClear").start();
         } catch (Throwable t) {
             com.aliya.hyfilemgr.diag.FsDiag.swallow("退出时清理 ZIP 缓存", t);
         }
@@ -16465,7 +16473,8 @@ public class FileManagerModule extends HyVqModule {
                     cancelled, p);
             handler.post(() -> {
                 if (dialog.isShowing()) dialog.dismiss();
-                if (!cancelled[0]) showSearchResults(kw, results);
+                // 搜索期间模块可能已 detach：不再更新界面
+                if (!cancelled[0] && !detached) showSearchResults(kw, results);
             });
         });
     }
