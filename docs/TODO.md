@@ -5,10 +5,12 @@
 
 ## 一、待发布
 
-- [ ] **发布 1.0.9**（需用户明示）：版本号 15/"1.0.9"，把 `DEVLOG.md`
-      顶部段落写进 `versions.json` 的 body，追加 `CHANGELOG.md`，打 tag，
-      推 gitee + GitHub（origin master:main）
-- 发布前确认：`DEVLOG.md` 的 1.0.9 段落与代码一致（最近一次重写：58d5192）
+- [x] **1.0.9 已发布（2026-12-10，vc15）**
+      - 版本号 15/1.0.9；DEVLOG 段落即 versions.json body；CHANGELOG 已追加
+      - tag v1.0.9 已推 gitee + GitHub
+      - gitee Release + `HYFileManager-1.0.9.apk`（实测 200）
+      - GitHub Release + `HYFileManager-1.0.9.apk`（assets 已验证）
+- [ ] 下一个版本（1.1.0）：见下方功能/审查待办
 
 ## 二、功能与观感
 
