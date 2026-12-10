@@ -11,6 +11,11 @@ package com.aliya.hyfilemgr.util;
  */
 public final class MarkdownUtils {
 
+    /** 行内代码正则：提前编译（旧实现每处理一段文本就 compile 一次，长文档很慢） */
+    private static final java.util.regex.Pattern INLINE_CODE =
+            java.util.regex.Pattern.compile("`([^`]+)`");
+
+
     private MarkdownUtils() { }
 
     /**
@@ -161,8 +166,7 @@ public final class MarkdownUtils {
         // 行内代码（先占位，避免内部被其它规则处理）
         final String ph = newPlaceholderPrefix();
         java.util.List<String> codes = new java.util.ArrayList<>();
-        java.util.regex.Matcher mc =
-                java.util.regex.Pattern.compile("`([^`]+)`").matcher(t);
+        java.util.regex.Matcher mc = INLINE_CODE.matcher(t);
         StringBuffer sb = new StringBuffer();
         while (mc.find()) {
             codes.add(mc.group(1));

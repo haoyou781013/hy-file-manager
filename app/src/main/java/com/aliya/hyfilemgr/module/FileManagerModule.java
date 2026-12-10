@@ -760,11 +760,21 @@ public class FileManagerModule extends HyVqModule {
     /** 双窗格共用的 ViewHolder 回收池（两栏 item 布局一致，可安全共享） */
     private androidx.recyclerview.widget.RecyclerView.RecycledViewPool sharedViewPool;
 
-    private final Pane paneL = new Pane("/storage/emulated/0");
-    private final Pane paneR = new Pane("/storage/emulated/0");
+    private final Pane paneL = new Pane(defaultRoot());
+    private final Pane paneR = new Pane(defaultRoot());
     private final List<Pane> panes = new ArrayList<>(); // 未来三列扩展：动态增删
     private Pane active;
     private boolean multiMode = false;
+
+    /** 内部存储根：多用户/外置存储时 /storage/emulated/0 未必是主卷 */
+    private static String defaultRoot() {
+        try {
+            java.io.File f = android.os.Environment.getExternalStorageDirectory();
+            if (f != null) return f.getAbsolutePath();
+        } catch (Throwable ignored) {
+        }
+        return "/storage/emulated/0";
+    }
 
     private TextView pathText;
     /** 顶栏中部插槽（文件=面包屑 / 终端=标题） */

@@ -141,7 +141,9 @@ public final class ThumbLoader {
         if (iv == null || path == null) return;
         // 缓存键带版本号：图标绘制方式变更（如 APK 圆形遮罩）后，
         // 旧缓存不会继续命中，避免用户看到旧样式原地图标。
-        final String cacheKey = path + "@" + mtime + "@" + THUMB_VERSION;
+        // 路径归一：/sdcard 与 /storage/emulated/0 指向同一文件，
+        // 不归一会为同一个文件生成两份缓存（浪费空间且两张图不同步）
+        final String cacheKey = normalizePath(path) + "@" + mtime + "@" + THUMB_VERSION;
         iv.setTag(cacheKey);
 
         // ① 内存
@@ -644,6 +646,14 @@ public final class ThumbLoader {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    private static String normalizePath(String p) {
+        if (p.startsWith("/sdcard/")) {
+            return "/storage/emulated/0/" + p.substring(8);
+        }
+        if ("/sdcard".equals(p)) return "/storage/emulated/0";
+        return p;
     }
 
     private static void writeDisk(Context ctx, String key, Bitmap b) {

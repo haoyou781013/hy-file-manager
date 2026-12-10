@@ -57,6 +57,15 @@ import com.aliya.hyfilemgr.ui.UiKit;
  */
 public class MediaPlayerActivity extends Activity {
 
+    /** 切集预解析用单线程池：裸线程不可取消，快速切集会同时跑多个 */
+    private static final java.util.concurrent.ExecutorService PREPARE_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "HyPlayerPrepare");
+                t.setDaemon(true);
+                return t;
+            });
+
+
     /** 应用级 DPI 覆盖：让「设置 → 显示密度」只对本应用生效（见 DpiUtils） */
     @Override
     protected void attachBaseContext(android.content.Context base) {
@@ -518,7 +527,9 @@ public class MediaPlayerActivity extends Activity {
         // 后台解析 → 回主线程 prepare；playSeq 防快速切集时旧结果覆盖新结果。
         final int mySeq = ++playSeq;
         final boolean fIsUri = isUri;
-        new Thread(() -> {
+        // 单线程池代替裸线程：切集时旧任务不会无限堆积；任务内再用 seq 快速退出
+        PREPARE_EXECUTOR.execute(() -> {
+            if (mySeq != playSeq) return;
             List<androidx.media3.common.MediaItem.SubtitleConfiguration> subs = null;
             androidx.media3.common.MediaItem base = null;
             String err = null;
@@ -552,7 +563,7 @@ public class MediaPlayerActivity extends Activity {
                 player.setPlayWhenReady(true);
                 player.prepare();
             });
-        }, "HyMediaPrep").start();
+        });
     }
 
     /** 左下角「选择文件」：列出当前播放列表（当前目录的音视频文件），点选即切换播放 */
