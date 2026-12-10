@@ -57,6 +57,30 @@ public final class StorageStrategy {
             }
         } catch (Throwable ignored) {
         }
+        // API 24–29 没有 StorageVolume.getDirectory()：上面的循环会全部 continue，
+        // 外置 SD 卡卷永远列不出来（死代码）。用 getExternalFilesDirs 反推卷根兜底：
+        // /storage/XXXX-XXXX/Android/data/<pkg>/files → /storage/XXXX-XXXX
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            try {
+                File[] dirs = ctx.getExternalFilesDirs(null);
+                if (dirs != null) {
+                    for (File f : dirs) {
+                        if (f == null) continue;
+                        String p = f.getAbsolutePath();
+                        int i = p.indexOf("/Android/data/");
+                        if (i <= 0) continue;
+                        String root = p.substring(0, i);
+                        if (!root.startsWith(STORAGE_DIR + "/")) continue;
+                        String name = root.substring(STORAGE_DIR.length() + 1);
+                        if (name.startsWith("emulated")) continue;
+                        if (!contains(out, name)) {
+                            out.add(FileEntry.virtualFile(root, "外置存储"));
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
         // 兜底：主卷 emulated 永远可见（几乎所有设备存在）
         if (!contains(out, "emulated")) {
             out.add(FileEntry.virtualDir(STORAGE_DIR + "/emulated", "主存储"));

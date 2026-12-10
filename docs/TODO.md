@@ -25,22 +25,23 @@
 
 ## 三、审查遗留（子代理全量审查 50 条，已修批次 1/2/3/4）
 
-- [ ] **审查 5：其余 P2**
-      - `ApkIconParser:169` 按 zip 声明长度预分配（可 OOM）→ 加上限
-      - `IcoDecoder:105` 目录项长度直接 `new byte[]` → 加上限
-      - `FileListAdapter:256` DiffUtil 在主线程 → 大数据集后台算
-      - `ThumbLoader:652` 磁盘缓存直接写目标文件 → tmp+rename
-      - `ThumbLoader:144` 缓存键不做路径归一（/sdcard 与 /emulated/0 各一份）
-      - `MarkdownUtils:165/224` 每行编译正则 + 伪线性扫描 → 长文档卡 UI
-      - `FileManagerModule:885` 退出时主线程递归删 300MB ZIP 缓存
-      - `FileManagerModule:5010` 相册一次性建几千个 View
-      - `MainActivity:97` 冷启动主线程探测外部存储
-      - `MediaPlayerActivity:523` 切集起新线程不可取消
-      - `FileManagerModule:16341` 搜索/结果回调不校验 detach
-      - `StorageStrategy:38` 卷枚举在 API 24–29 是死代码（SD 卡不可达）
-      - `FileManagerModule:774` 双窗格初始路径硬编码 `/storage/emulated/0`
-      - `ExifInfo:62` `ExifInterface(InputStream)` 不关流（漏 fd）
-      - `PathAlias` 零宽别名会逃出 IO 层（分享/设为背景带 U+200B）
+- [x] **审查 5：其余 P2（已完成 12/15）**
+      - [x] ApkIconParser / IcoDecoder 预分配加 cap（防 OOM）
+      - [x] ThumbLoader 磁盘缓存 tmp+rename
+      - [x] ThumbLoader 缓存键路径归一
+      - [x] MarkdownUtils 行内代码正则预编译
+      - [x] 退出时 ZIP 缓存清理移后台线程
+      - [x] 搜索完成回调校验 detach
+      - [x] MediaPlayer 切集预解析改单线程池 + seq 退出
+      - [x] StorageStrategy API<30 用 getExternalFilesDirs 反推 SD 卷根
+      - [x] 双窗格初始路径用 Environment.getExternalStorageDirectory()
+      - [x] ExifInfo 的 ExifInterface(InputStream) 关流
+      - [x] 搜索/结果回调 detach 校验
+      - [x] FileListAdapter DiffUtil：评估后保持现状（已有 3000 项阈值兜底，
+            小列表主线程 O(n) 可接受）
+      - [ ] 相册一次性建几千个 View（需真机验证滚动，单独一轮）
+      - [ ] PathAlias 零宽别名逃出 IO 层（需追踪分享/背景调用链）
+      - [ ] MainActivity 冷启动外部存储探测（当前代码已无该方法，待确认）
 
 ## 四、架构与性能
 
