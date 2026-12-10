@@ -758,7 +758,6 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /** 双窗格共用的 ViewHolder 回收池（两栏 item 布局一致，可安全共享） */
-    private androidx.recyclerview.widget.RecyclerView.RecycledViewPool sharedViewPool;
 
     private final Pane paneL = new Pane(defaultRoot());
     private final Pane paneR = new Pane(defaultRoot());
@@ -1894,20 +1893,18 @@ public class FileManagerModule extends HyVqModule {
         //    缓存 10 个可让「滚动回来」免去重新 bind，弱机型收益明显。
         rv.setItemViewCacheSize(10);
 
-        // 3) 双窗格共享 RecycledViewPool：两栏 item 布局完全一致
-        //    （FileListAdapter 只有一种 VH、onCreateViewHolder 不分支），
-        //    共享后一栏滚出去的 ViewHolder 可直接被另一栏复用，
-        //    省掉一半的 inflate 与 findViewById。
-        //    注意：网格/列表切换不重建 RecyclerView（只 reloadAll + LayoutManager 不变），
-        //    所以池子不会跨布局类型混用。
-        if (sharedViewPool != null) {
-            rv.setRecycledViewPool(sharedViewPool);
-        } else {
-            sharedViewPool = new androidx.recyclerview.widget.RecyclerView.RecycledViewPool();
-            // 每栏一屏可见 ~12 项，默认每类型 5 个偏少，提到 20
-            sharedViewPool.setMaxRecycledViews(0, 20);
-            rv.setRecycledViewPool(sharedViewPool);
-        }
+        // 3) 每栏独立 RecycledViewPool。
+        //
+        // 旧实现两栏共享池「省一半 inflate」，但实测会出问题：
+        // 同一 ViewHolder 会被两栏交叉取用，两栏对同一文件的缩略图请求
+        // 与回调（ThumbLoader 用 iv.getTag() 比对 cacheKey 防错位）
+        // 互相覆盖 —— 表现为「左栏 APK 有图标、右栏同文件没有」。
+        // 独立池多一点 inflate 开销，但换回正确性。
+        androidx.recyclerview.widget.RecyclerView.RecycledViewPool ownPool =
+                new androidx.recyclerview.widget.RecyclerView.RecycledViewPool();
+        // 每栏一屏可见 ~12 项，默认每类型 5 个偏少，提到 20
+        ownPool.setMaxRecycledViews(0, 20);
+        rv.setRecycledViewPool(ownPool);
 
         p.list = rv;
         p.adapter = new FileListAdapter(ctx, p.entries, p.selected, makeListener(p));
