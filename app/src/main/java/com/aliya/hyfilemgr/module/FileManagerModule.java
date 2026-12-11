@@ -443,14 +443,13 @@ public class FileManagerModule extends HyVqModule {
      * 组内所有行之间也都有线，不需要额外判断。</p>
      */
     private void addGroupDivider(LinearLayout group) {
+        // 聊天室设置页的切口式分隔：2dp、卡片同层底色、通栏无左右边距，
+        // 视觉上是「把卡片切开」而不是「画一条线」
         View line = new View(ctx);
-        line.setBackgroundColor((UiKit.color(ctx,
-                com.google.android.material.R.attr.colorOutlineVariant) & 0x00FFFFFF)
-                | 0x33000000);
+        line.setBackgroundColor(UiKit.color(ctx,
+                com.google.android.material.R.attr.colorSurface));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
-        lp.leftMargin = dp(14);
-        lp.rightMargin = dp(14);
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(dp(2), 2));
         group.addView(line, lp);
     }
 
@@ -567,14 +566,14 @@ public class FileManagerModule extends HyVqModule {
      * <p>为什么同向而不是「新页盖旧页」：入场内容恒在上层（后 add 的在上），
      * 若做成相向运动，返回方向会把该露出的页压在下面。同向平移不依赖 z 序。</p>
      */
-    private static final int ANIM_MODE_SWITCH = 260;
+    private static final int ANIM_MODE_SWITCH = 360;
     /** 横移幅度占容器宽的比例。整屏位移在大屏上像「甩」页，四分之一足够表达方向 */
-    private static final float ANIM_MODE_SLIDE_FRACTION = 0.25f;
+    private static final float ANIM_MODE_SLIDE_FRACTION = 0.04f;
     /** 退场淡出时长（比入场快，让旧页尽快让位） */
-    private static final int ANIM_MODE_FADE_OUT = 90;
+    private static final int ANIM_MODE_FADE_OUT = 120;
     /** 入场淡入时长与延迟 */
-    private static final int ANIM_MODE_FADE_IN = 200;
-    private static final int ANIM_MODE_FADE_IN_DELAY = 60;
+    private static final int ANIM_MODE_FADE_IN = 240;
+    private static final int ANIM_MODE_FADE_IN_DELAY = 40;
     /**
      * 底部功能栏高度。
      *
@@ -8494,7 +8493,7 @@ public class FileManagerModule extends HyVqModule {
         final boolean inGroup = host == settingsGroup;
         if (inGroup) addGroupDivider(host);
 
-        row.setPadding(dp(12), dp(14), dp(12), dp(14));
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
         row.setClickable(true);
         row.setFocusable(true);
         if (!inGroup) applyCardSurface(row, -1, false);
@@ -9289,6 +9288,13 @@ public class FileManagerModule extends HyVqModule {
      *
      * @param cornerDp 圆角，-1 表示跟随 ripple（行用 10，卡片用 14）
      */
+    /** 卡片圆角：与聊天室设置页一致（手机 24dp，宽屏 36dp） */
+    private int cardCornerDp() {
+        float w = ctx.getResources().getDisplayMetrics().widthPixels
+                / ctx.getResources().getDisplayMetrics().density;
+        return w >= 600f ? 36 : 24;
+    }
+
     private android.graphics.drawable.Drawable cardSurface(int cornerDp) {
         return cardSurface(cornerDp, false);
     }
@@ -9318,7 +9324,7 @@ public class FileManagerModule extends HyVqModule {
         int strokeColor = (stroke & 0x00FFFFFF) | 0x22000000;
         // UiKit.rounded 的参数语义是 dp（内部自己做 dp() 换算），
         // 这里不能再传 dp(10)——那是 px，会被二次换算，3x 屏上圆角偏大 3 倍。
-        return UiKit.rounded(ctx, cornerDp < 0 ? 10 : cornerDp, fill, strokeColor);
+        return UiKit.rounded(ctx, cornerDp < 0 ? cardCornerDp() : cornerDp, fill, strokeColor);
     }
 
     /**
@@ -9394,7 +9400,7 @@ public class FileManagerModule extends HyVqModule {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(0, 0, 0, 0);
-        applyCardSurface(card, 12, true);
+        applyCardSurface(card, -1, true);
         card.setTag(CARD_TAG_KEY, Boolean.TRUE);
         card.setTag(CARD_TAG_HDR_KEY, Boolean.TRUE);
         card.addView(tv);
