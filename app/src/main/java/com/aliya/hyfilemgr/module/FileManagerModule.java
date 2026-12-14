@@ -434,6 +434,8 @@ public class FileManagerModule extends HyVqModule {
      * 是的话走组内行（无背景、无间距、带分割线），否则走老的独立卡片。</p>
      */
     private LinearLayout settingsGroup;
+    /** 当前设置页内容构建器：refreshSettingsPage 原地重建用（不弹回主页） */
+    private java.util.function.Supplier<View> currentSettingsSupplier;
 
     /**
      * 在组内加一条分割线。
@@ -560,7 +562,7 @@ public class FileManagerModule extends HyVqModule {
     /**
      * 内容区整页切换的过渡规格，对齐 AiCode 的 PageMotion（Material shared axis X）。
      *
-     * <p>两页**同向**横移容器宽的 25%：退场快速淡出(90ms)，入场延迟 60ms 再淡入(200ms)。
+     * <p>两页**同向**横移容器宽的 4%（{@link #ANIM_MODE_SLIDE_FRACTION}）：
      * 两者错开，两页几乎不同时可见，避免重叠期混色发糊。</p>
      *
      * <p>为什么同向而不是「新页盖旧页」：入场内容恒在上层（后 add 的在上），
@@ -8224,6 +8226,7 @@ public class FileManagerModule extends HyVqModule {
         // 上一页留下的值会让「先加行、后加标题」的页面（如关于页）
         // 把行误塞进上一个页面的卡片里。
         settingsGroup = null;
+        currentSettingsSupplier = contentSupplier;
         View v = contentSupplier.get();
         if (v == null) return;
         settingsGroup = null;   // 建完也清掉，避免跨页残留
@@ -8241,6 +8244,7 @@ public class FileManagerModule extends HyVqModule {
         if (settingsTopTitle != null) settingsTopTitle.setText(title == null ? "" : title);
         refreshSettingsLeftIcon();
 
+        final boolean createdContainer = settingsEmbedView == null;
         if (settingsEmbedView == null) {
             settingsEmbedView = new LinearLayout(ctx);
             settingsEmbedView.setOrientation(LinearLayout.VERTICAL);
@@ -8267,15 +8271,21 @@ public class FileManagerModule extends HyVqModule {
         // 换内容（整页左右平移）
         swapSettingsPageWithMotion(v, forward, innerMotion);
 
-        // 统一互斥切换（会隐藏终端、切顶栏、管底栏与 FAB）
-        setContentMode(ContentMode.SETTINGS);
+        // 统一互斥切换（会隐藏终端、切顶栏、管底栏与 FAB）。
+        // 只在容器刚创建时补这一次：非首次进来时上面的 setContentMode 已经
+        // 启动了整页滑入，再调一次会命中 animateContentSwitch 里的
+        // contentSwitchAnim.cancel()（prev == target），把刚起的转场取消掉，
+        // 表现为「首次之后每次进设置都瞬切」。
+        if (createdContainer) {
+            setContentMode(ContentMode.SETTINGS);
+        }
     }
 
     /**
      * 设置子页整页转场：两页同向横移 + 错峰淡入淡出，规格与内容区切换一致。
      *
      * <p>设置页原先只有 alpha 0→1 的淡入，进子页和退回来长得一模一样，没有
-     * 方向感。改成与 contentMode 切换同一套：位移 25% 宽、退场 90ms 快淡出、
+     * 方向感。改成与 contentMode 切换同一套：位移 4% 宽、退场 90ms 快淡出、
      * 入场延迟 60ms 再淡入 200ms。</p>
      *
      * <p>容器必须是 FrameLayout：转场期间两页要叠放，LinearLayout 会把新页
@@ -8298,13 +8308,32 @@ public class FileManagerModule extends HyVqModule {
 
         final View outView = settingsEmbedContent.getChildCount() > 0
                 ? settingsEmbedContent.getChildAt(0) : null;
+        // 首屏淡入用的是独立的 ViewPropertyAnimator，不在 settingsSwitchAnim 里；
+        // 这里先把它 cancel 掉，避免同一 alpha 被两个 animator 同帧抢写。
+        if (outView != null) outView.animate().cancel();
 
         if (outView == null || !animate || animScale <= 0f) {
-            // 首次建页 / 系统关闭动画：直接换
             settingsEmbedContent.removeAllViews();
-            newView.setAlpha(1f);
             newView.setTranslationX(0f);
-            settingsEmbedContent.addView(newView, lp);
+            if (outView == null && animScale > 0f) {
+                // 第一次进设置页时容器里没有旧页，原来直接 addView —— 内容
+                // 是「啪」地出现，后面的子页却都有转场，观感前后不一致。
+                // 这里补一段淡入，和子页入场同一节奏。
+                //
+                // 注意不能要求 animate：首次进入时 contentMode 还不是 SETTINGS，
+                // innerMotion 仍为 false，要求 animate 会让这个分支永远不可达。
+                newView.setAlpha(0f);
+                settingsEmbedContent.addView(newView, lp);
+                newView.animate()
+                        .alpha(1f)
+                        .setDuration(ANIM_MODE_FADE_IN)
+                        .setInterpolator(new androidx.interpolator.view.animation
+                                .FastOutSlowInInterpolator())
+                        .start();
+            } else {
+                newView.setAlpha(1f);
+                settingsEmbedContent.addView(newView, lp);
+            }
             return;
         }
 
@@ -8321,13 +8350,14 @@ public class FileManagerModule extends HyVqModule {
 
         java.util.List<android.animation.Animator> anims = new java.util.ArrayList<>(4);
 
-        // 退场：同向滑走 + 快速淡出
+        // 退场：同向滑走 + 快速淡出。起点取当前值：上一轮转场可能被 cancel
+        // 在半透明/半位移状态，硬写 0f/1f 会先跳一帧再退场。
         android.animation.ObjectAnimator ox = android.animation.ObjectAnimator.ofFloat(
-                outView, "translationX", 0f, forward ? -dist : dist);
+                outView, "translationX", outView.getTranslationX(), forward ? -dist : dist);
         ox.setDuration(ANIM_MODE_SWITCH);
         ox.setInterpolator(curve);
         android.animation.ObjectAnimator oa = android.animation.ObjectAnimator.ofFloat(
-                outView, "alpha", 1f, 0f);
+                outView, "alpha", outView.getAlpha(), 0f);
         oa.setDuration(ANIM_MODE_FADE_OUT);
         anims.add(ox);
         anims.add(oa);
@@ -8452,6 +8482,7 @@ public class FileManagerModule extends HyVqModule {
     /** 关闭设置页，恢复文件视图与顶栏 */
     private void closeSettingsEmbed() {
         if (settingsEmbedView == null) return;
+        currentSettingsSupplier = null;
         setContentMode(ContentMode.FILES);
     }
 
@@ -8803,7 +8834,7 @@ public class FileManagerModule extends HyVqModule {
     /**
      * 内容区整页转场：两页同向横移 + 错峰淡入淡出。
      *
-     * <p>规格对齐 AiCode 的 PageMotion：位移取容器宽的 25%，退场 90ms 快速淡出，
+     * <p>规格对齐 AiCode 的 PageMotion：位移取容器宽的 4%，退场 90ms 快速淡出，
      * 入场延迟 60ms 再淡入 200ms。两者错开，两页几乎不同时可见。</p>
      *
      * <p>用 AnimatorSet 而非 {@code view.animate()}：后者一个 View 只有一个
@@ -10016,8 +10047,12 @@ public class FileManagerModule extends HyVqModule {
 
     /** 让当前设置页重建内容（透明度变化后预览要跟上） */
     private void refreshSettingsPage() {
-        if (contentMode == ContentMode.SETTINGS) {
-            showSettingsPage();
+        if (contentMode != ContentMode.SETTINGS) return;
+        // 原地重建：走 showSettingsPage() 会把 currentSettingsPage 清空并播一次
+        // 「返回上级」转场，用户在主题/背景图子页选完东西会被弹回设置主页。
+        final java.util.function.Supplier<View> current = currentSettingsSupplier;
+        if (current != null) {
+            rebuildSettingsContent(current);
         }
     }
 
@@ -10759,6 +10794,16 @@ public class FileManagerModule extends HyVqModule {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(sectionHeaderInCard("文件管理"));
+        // Android 11+ 访问 Android/data、Android/obb 依赖别名路径（利用系统字符串
+        // 匹配缺陷的非官方行为）。功能保留，但明确告诉用户这不是官方能力。
+        android.widget.TextView aliasNote = new android.widget.TextView(ctx);
+        aliasNote.setText("提示：Android/data、Android/obb 的访问依赖系统别名路径（非官方行为），系统更新后可能失效。");
+        aliasNote.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+        aliasNote.setTextColor(UiKit.color(ctx,
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        aliasNote.setAlpha(0.75f);
+        aliasNote.setPadding(dp(12), dp(8), dp(12), dp(8));
+        box.addView(aliasNote);
 
         addInfoRow(box, "隐藏 . 开头文件",
                 showHidden ? "正在显示" : "已隐藏",
@@ -16857,6 +16902,11 @@ public class FileManagerModule extends HyVqModule {
                 UiKit.alert(ctx, "文件名不能为空");
                 return;
             }
+            // 压缩输出名也要走统一校验：含 / 或 .. 会把包写到目标目录之外
+            if (!isValidFileName(name)) {
+                UiKit.alert(ctx, "文件名包含非法字符");
+                return;
+            }
             // 若用户自己写了扩展名就不重复添加。
             // 注意 tar.gz 这种多段扩展名：用户可能只写了 .tar 或 .gz，
             // 都视为「没写全」，统一补成完整后缀。
@@ -17002,21 +17052,22 @@ public class FileManagerModule extends HyVqModule {
                             net.lingala.zip4j.model.enums.EncryptionMethod.AES);
                 }
                 // 仅 zip/7z 支持；其他格式降级为 zip 内容（.tar/.gz 由 zip4j 不支持）
-                net.lingala.zip4j.ZipFile zf =
-                        password.isEmpty()
-                                ? new net.lingala.zip4j.ZipFile(out)
-                                : new net.lingala.zip4j.ZipFile(out, password.toCharArray());
-
-                if (single && src.isDirectory()) {
-                    // 单独压缩：把目录自身作为顶层条目加进去
-                    params.setIncludeRootFolder(true);
-                    zf.addFile(src, params);
-                } else if (src.isDirectory()) {
-                    // 普通压缩：只压内容（不含顶层目录）
-                    params.setIncludeRootFolder(false);
-                    zf.addFolder(src, params);
-                } else {
-                    zf.addFile(src, params);
+                // try-with-resources：写完必须关闭，否则反复压缩累积 FD
+                try (net.lingala.zip4j.ZipFile zf =
+                             password.isEmpty()
+                                     ? new net.lingala.zip4j.ZipFile(out)
+                                     : new net.lingala.zip4j.ZipFile(out, password.toCharArray())) {
+                    if (single && src.isDirectory()) {
+                        // 单独压缩：把目录自身作为顶层条目加进去
+                        params.setIncludeRootFolder(true);
+                        zf.addFile(src, params);
+                    } else if (src.isDirectory()) {
+                        // 普通压缩：只压内容（不含顶层目录）
+                        params.setIncludeRootFolder(false);
+                        zf.addFolder(src, params);
+                    } else {
+                        zf.addFile(src, params);
+                    }
                 }
                 ok = true;
             } catch (Throwable t) {
@@ -17851,15 +17902,19 @@ public class FileManagerModule extends HyVqModule {
     /** 用 zip4j 解密解出单条；失败抛异常由调用方处理 */
     private File extractZipEntryWithPassword(String zipPath, String inner, String password)
             throws Exception {
-        net.lingala.zip4j.ZipFile zf = new net.lingala.zip4j.ZipFile(new File(zipPath), password.toCharArray());
-        net.lingala.zip4j.model.FileHeader fh = zf.getFileHeader(inner);
-        if (fh == null) throw new Exception("条目不存在");
-        File dir = new File(ctx.getCacheDir(), "zipview");
-        if (!dir.exists()) dir.mkdirs();
-        String base = inner.substring(inner.lastIndexOf('/') + 1);
-        File out = new File(dir, base);
-        zf.extractFile(fh, dir.getAbsolutePath(), base);
-        return out;
+        // try-with-resources：ZipFile 持有底层 RandomAccessFile，
+        // 反复解加密条目不关会累积 FD（Too many open files）
+        try (net.lingala.zip4j.ZipFile zf =
+                     new net.lingala.zip4j.ZipFile(new File(zipPath), password.toCharArray())) {
+            net.lingala.zip4j.model.FileHeader fh = zf.getFileHeader(inner);
+            if (fh == null) throw new Exception("条目不存在");
+            File dir = new File(ctx.getCacheDir(), "zipview");
+            if (!dir.exists()) dir.mkdirs();
+            String base = inner.substring(inner.lastIndexOf('/') + 1);
+            File out = new File(dir, base);
+            zf.extractFile(fh, dir.getAbsolutePath(), base);
+            return out;
+        }
     }
 
     private void openZipEntry(final FileEntry e) {

@@ -30,7 +30,35 @@ public final class RootFs {
             "/proc", "/sys", "/dev", "/apex", "/mnt/media_rw", "/mnt/expand",
     };
 
+    /**
+     * 绝对禁止「破坏性操作」（删除/移动/改名/覆盖）的根路径。
+     *
+     * <p>这些是挂载点或整块数据区的根：对它们执行 {@code rm -rf} 会清空系统分区
+     * 或整机 userdata（/data 含所有应用数据）。正常使用只需要操作它们下面的条目，
+     * 不需要删除根本身。</p>
+     */
+    private static final String[] PROTECTED_PATHS = {
+            "/data", "/system", "/system_ext", "/vendor", "/product", "/odm",
+            "/root", "/sbin", "/cache", "/acct", "/config", "/dsp",
+            "/proc", "/sys", "/dev", "/apex",
+            "/mnt", "/mnt/media_rw", "/mnt/expand",
+            "/storage", "/storage/emulated", "/storage/emulated/0",
+            "/sdcard", "/data/media", "/data/user", "/data/user/0",
+            "/data/local",
+    };
+
     private RootFs() {}
+
+    /** 是否是受保护的根本身（尾部斜杠归一化后精确匹配） */
+    public static boolean isProtectedPath(String path) {
+        if (path == null || path.isEmpty()) return false;
+        String p = path;
+        while (p.length() > 1 && p.endsWith("/")) p = p.substring(0, p.length() - 1);
+        for (String prot : PROTECTED_PATHS) {
+            if (p.equals(prot)) return true;
+        }
+        return false;
+    }
 
     /** 当前是否可以用 root 做写操作 */
     public static boolean available() {
@@ -48,6 +76,10 @@ public final class RootFs {
 
     public static boolean delete(String path) {
         if (!guard(path, "delete")) return false;
+        if (isProtectedPath(path)) {
+            Log.w(TAG, "delete: refusing protected root " + path);
+            return false;
+        }
         // 先确认存在：rm -rf 对不存在的路径也返回 0，会让上层以为删成功了
         if (!exists(path)) return false;
         return ok(run("rm -rf -- " + q(path)));
@@ -68,6 +100,10 @@ public final class RootFs {
 
     public static boolean rename(String from, String to) {
         if (!guard(from, "rename") || !guard(to, "rename")) return false;
+        if (isProtectedPath(from) || isProtectedPath(to)) {
+            Log.w(TAG, "rename: refusing protected path " + from + " -> " + to);
+            return false;
+        }
         if (!exists(from) || exists(to)) return false;
         return ok(run("mv -- " + q(from) + " " + q(to)));
     }
@@ -75,6 +111,10 @@ public final class RootFs {
     /** 移动（目标不存在才执行，跨分区由 mv 自己处理） */
     public static boolean move(String from, String to) {
         if (!guard(from, "move") || !guard(to, "move")) return false;
+        if (isProtectedPath(from) || isProtectedPath(to)) {
+            Log.w(TAG, "move: refusing protected path " + from + " -> " + to);
+            return false;
+        }
         if (!exists(from) || exists(to)) return false;
         return ok(run("mv -- " + q(from) + " " + q(to)));
     }
@@ -82,6 +122,11 @@ public final class RootFs {
     /** 复制（-a 保留权限/时间/符号链接，不跟随链接内容） */
     public static boolean copy(String from, String to) {
         if (!guard(from, "copy") || !guard(to, "copy")) return false;
+        // 源可以是受保护路径（读/备份），但不能把内容直接覆盖到受保护的根本身
+        if (isProtectedPath(to)) {
+            Log.w(TAG, "copy: refusing protected target " + to);
+            return false;
+        }
         if (!exists(from) || exists(to)) return false;
         return ok(run("cp -a -- " + q(from) + " " + q(to)));
     }

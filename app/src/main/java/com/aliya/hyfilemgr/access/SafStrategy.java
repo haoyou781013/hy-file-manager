@@ -402,12 +402,36 @@ public final class SafStrategy {
                 }
                 boolean ok = true;
                 for (String[] c : kids) {
-                    if (!copySafToFile(ctx, c[0], new File(dest, c[1]), err)) ok = false;
+                    // provider 返回的 DISPLAY_NAME 不可信（可能含 ../ 或分隔符），
+                    // 递归每一层都要净化，否则会写到目标目录之外
+                    String childName = sanitizeName(c[1]);
+                    if (childName.isEmpty()) {
+                        ok = false;
+                        if (err != null) err.append("非法子项名 ");
+                        continue;
+                    }
+                    File childDest = new File(dest, childName);
+                    // canonical 校验：净化后仍必须落在目标目录内
+                    try {
+                        String base = dest.getCanonicalPath() + File.separator;
+                        if (!childDest.getCanonicalPath().startsWith(base)) {
+                            ok = false;
+                            if (err != null) err.append("子项越界 ");
+                            continue;
+                        }
+                    } catch (Throwable t) {
+                        ok = false;
+                        continue;
+                    }
+                    if (!copySafToFile(ctx, c[0], childDest, err)) ok = false;
                 }
                 return ok;
             }
             File parent = dest.getParentFile();
             if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IOException("mkdir " + parent);
+            // 直接 FileOutputStream 会截断同名文件：目标已存在时拒绝，
+            // 与 RootFs.copy / FileOps.copy 的「不静默覆盖」约定一致
+            if (dest.exists()) throw new IOException("目标已存在: " + dest.getName());
             try (InputStream in = ctx.getContentResolver().openInputStream(Uri.parse(srcDoc));
                  OutputStream out = new FileOutputStream(dest)) {
                 if (in == null) throw new IOException("open stream failed");
