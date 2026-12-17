@@ -1,3 +1,39 @@
+## 1.0.10 — 2026-12-17（vc16）
+
+> **主题体系重做（Material 3 Expressive）+ Shared Axis Z 过渡**，
+> 并修复主题切换后颜色不刷新 / 页面重置、PathAlias 零宽泄漏。
+
+### 新增：Material 3 Expressive 主题体系
+- `Theme.HYFileManager.Expressive`（DayNight）+ `.Light` + `.Dark`：M3 baseline 高饱和紫
+  `#6750A4`（light 容器 EADDFF / surface FEF7FF；dark primary D0BCFF / surface 141218），
+  覆盖 M3 全量 color attrs；`applyTheme()`：默认主题（theme 0）→ Expressive，工业风格（theme 1）保留
+- `values/colors.xml` + 新增 `values-night/colors.xml` 的 `exp_*` 色板
+
+### 新增/重做：主题切换过渡（Material Shared Axis Z）
+- `ThemeTransition`：旧画面 alpha 1→0 + scale 1→0.92；新界面（content）alpha 0→1 + scale 1.08→1；
+  250ms Material standard easing（PathInterpolator 0.4,0,0.2,1）；系统「减少动画」时直接切
+- （期间试做过 Flutter AnimatedTheme 式 200ms 线性淡出，已弃用）
+
+### 修复
+- **亮暗切换后卡片/侧边栏不刷新（要重启才生效）**：`UiKit.COLOR_CACHE` 静态缓存
+  在强制亮/暗（uiMode 1/2，系统 night mask 不变）时不清 → `MainActivity.onCreate` 在
+  `applyTheme()` 后强制 `UiKit.invalidateColorCache()`；两处切换点也清
+- **切换后回到文件管理页**：`pendingThemePath`（目录）+ `pendingSettingsPage`（设置页/子页标题）
+  → `createMainView` 末尾 `navigateTo` 原目录 + `restoreSettingsPage(title)` 重开原设置子页
+- **PathAlias 零宽别名逃出 IO 层**：`FileProvider.getUriForFile` 两处（`renderSystemOpeners` / `doInstall`）
+  从 `AccessRouter.fileOf(...)`（受限目录为带 U+200B 的别名 File）→ `new File(PathAlias.real(pathOrUri))`
+  （零宽不再进入 content:// URI / 外部应用）；其余调用点审计为仅 IO 内部使用
+- 确认 MainActivity 已无「冷启动外部存储探测」遗留（TODO 勾销）
+
+### 新增：自适应启动图标
+- `mipmap-anydpi-v26/ic_launcher.xml`（background 色 + foreground inset 18% + `monochrome`）；
+  移除 manifest `roundIcon`（非圆形 png 被 lint `IconLauncherShape` 报）
+- 5 密度 png 尺寸修正 48/72/96/144/192；launcher/fg 去白底（flood-fill 透明）；前景补齐各密度
+- lint 图标类清零：IconLauncherShape / IconDipSize / IconDuplicatesConfig / IconMissingDensityFolder / MonochromeLauncherIcon
+
+### 文档
+- README 重写（1.0.9 新能力 + 主题体系/图标/构建信息统一）
+
 ## 1.0.9 — 2026-12-10（vc15）
 
 > 以**图片查看器、root 目录、搜索体系、APK 信息页**为主线，

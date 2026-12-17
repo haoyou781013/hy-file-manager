@@ -4,7 +4,7 @@ Android 双窗格文件管理器。支持 11 种压缩格式的创建与解压�
 媒体播放器（手势控制 · 弹幕 · HLS / DASH）、相册扫描与图片查看、APK 解析。
 
 - **仓库**：[GitHub](https://github.com/haoyou781013/hy-file-manager) · [Gitee](https://gitee.com/haoyou781/hy-file-manager)
-- **当前版本**：1.0.9（versionCode 15）
+- **当前版本**：1.0.10（versionCode 16）
 - **包名**：`com.aliya.hyfilemgr`
 - **最低系统**：Android 6.0（API 23）
 
@@ -98,8 +98,11 @@ Android 双窗格文件管理器。支持 11 种压缩格式的创建与解压�
 - 相册扫描路径：三个添加入口（系统选择器 / 应用内浏览 / 手动输入），扫描深度 1–3 层
 - 大图解码有内存预算与像素硬闸（超过 1600 万像素自动降为高清）
 
-### 图标与外观（启动图标）
-- **自适应启动图标**（Android 8+ 随桌面形状裁切；Android 13 主题图标 `<monochrome>`）— 已开发，待下一版发布
+### 主题体系（Material 3 Expressive）
+- 默认主题 = **Material 3 Expressive**（高饱和紫 #6750A4 色板，明暗两套随系统）；「工业风格」保留
+- 主题/明暗切换过渡 = **Material Shared Axis Z**（旧界面缩小淡出 + 新界面放大淡入，250ms Material 标准缓动；
+  系统「减少动画」时瞬切）；切换后留在原设置页 / 原目录
+- **自适应启动图标**（Android 8+ 随桌面形状裁切；Android 13 主题图标 `<monochrome>`）
 - 各密度 mipmap 尺寸修正（48/72/96/144/192），前景/图标去白底（透明轮廓）
 
 ### 其他
