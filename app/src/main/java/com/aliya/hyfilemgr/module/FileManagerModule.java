@@ -350,6 +350,8 @@ public class FileManagerModule extends HyVqModule {
 
     /** 界面主题：0=默认，1=工业风格 */
     private static int uiTheme = 0;
+    /** 主题/明暗切换 recreate 前记下当前路径，重建后恢复（不留根目录） */
+    public static volatile String pendingThemePath = null;
 
     // ── 背景图状态（全局背景）──
     /** 背景层 ImageView（铺在 rootContainer 最底） */
@@ -1189,6 +1191,15 @@ public class FileManagerModule extends HyVqModule {
         scheduleTrashPurge();
 
         reloadAll();
+        final String restorePath = pendingThemePath;
+        pendingThemePath = null;
+        if (restorePath != null && !restorePath.isEmpty()) {
+            rootContainer.post(() -> {
+                if (active != null && active.path != null && !restorePath.equals(active.path)) {
+                    navigateTo(active, restorePath);
+                }
+            });
+        }
         return rootContainer;
     }
 
@@ -10139,6 +10150,8 @@ public class FileManagerModule extends HyVqModule {
                 final android.app.Activity act = hostActivity;
                 if (act != null) {
                     try {
+                        FileManagerModule.pendingThemePath = (active == null ? null : active.path);
+                        UiKit.invalidateColorCache();
                         com.aliya.hyfilemgr.ThemeTransition.capture(act);
                         act.recreate();
                     } catch (Throwable t) {
@@ -10191,6 +10204,8 @@ public class FileManagerModule extends HyVqModule {
                 final android.app.Activity act = hostActivity;
                 if (act != null) {
                     try {
+                        FileManagerModule.pendingThemePath = (active == null ? null : active.path);
+                        UiKit.invalidateColorCache();
                         com.aliya.hyfilemgr.ThemeTransition.capture(act);
                         act.recreate();
                     } catch (Throwable t) {

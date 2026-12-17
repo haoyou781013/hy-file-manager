@@ -74,6 +74,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         applyTheme();
+        // recreate 后静态颜色缓存（UiKit.COLOR_CACHE）必须清：uiMode(强制亮/暗) 切换时
+        // 系统 night mask 不变，缓存自愈逻辑不会触发 → 卡片/侧边栏还留着旧主题色。
+        com.aliya.hyfilemgr.ui.UiKit.invalidateColorCache();
         super.onCreate(savedInstanceState);
 
         markBootOk();
