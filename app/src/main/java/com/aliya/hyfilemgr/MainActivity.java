@@ -158,11 +158,13 @@ public class MainActivity extends AppCompatActivity {
         if (theme == 1) {
             setTheme(R.style.Theme_HYFileManager_Industrial);
         } else if (mode == 1) {
-            setTheme(R.style.Theme_HYFileManager_Light);
+            // Material 3 Expressive（重做主题体系：baseline 紫 + 大圆角 + 弹性动效）
+            setTheme(R.style.Theme_HYFileManager_Expressive_Light);
         } else if (mode == 2) {
-            setTheme(R.style.Theme_HYFileManager_Dark);
+            setTheme(R.style.Theme_HYFileManager_Expressive_Dark);
+        } else {
+            setTheme(R.style.Theme_HYFileManager_Expressive);
         }
-        // 都没设 → 用 AndroidManifest 里的默认主题
     }
 
     /** 启动成功：清掉 boot guard */

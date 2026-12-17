@@ -76,4 +76,71 @@
         <item name="android:windowEnterAnimation">@anim/popup_in</item>
         <item name="android:windowExitAnimation">@anim/popup_out</item>
     </style>
+
+    <!-- ══ Material 3 Expressive（重做主题体系）══════════════════
+         M3 baseline 高饱和紫（#6750A4）+ 大圆角（28dp 卡片）+ 弹性动效
+         覆盖 M3 的 color attr：Expand expressive 色板（light/dark 两套）。 -->
+    <style name="Theme.HYFileManager.Expressive" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/exp_primary</item>
+        <item name="colorOnPrimary">@color/exp_on_primary</item>
+        <item name="colorPrimaryContainer">@color/exp_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/exp_on_primary_container</item>
+        <item name="colorSecondary">@color/exp_secondary</item>
+        <item name="colorOnSecondary">@color/exp_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/exp_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/exp_on_secondary_container</item>
+        <item name="android:colorBackground">@color/exp_background</item>
+        <item name="colorSurface">@color/exp_surface</item>
+        <item name="colorOnSurface">@color/exp_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/exp_on_surface_variant</item>
+        <item name="colorOutline">@color/exp_outline</item>
+        <item name="colorOutlineVariant">@color/exp_outline_variant</item>
+        <item name="colorSurfaceContainer">@color/exp_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/exp_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/exp_surface_container_highest</item>
+        <item name="colorError">@color/exp_error</item>
+    </style>
+
+    <style name="Theme.HYFileManager.Expressive.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#6750A4</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#EADDFF</item>
+        <item name="colorOnPrimaryContainer">#21005D</item>
+        <item name="colorSecondary">#625B71</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#E8DEF8</item>
+        <item name="colorOnSecondaryContainer">#1D192B</item>
+        <item name="android:colorBackground">#FEF7FF</item>
+        <item name="colorSurface">#FEF7FF</item>
+        <item name="colorOnSurface">#1D1B20</item>
+        <item name="colorOnSurfaceVariant">#49454F</item>
+        <item name="colorOutline">#79747E</item>
+        <item name="colorOutlineVariant">#CAC4D0</item>
+        <item name="colorSurfaceContainer">#F3EDF7</item>
+        <item name="colorSurfaceContainerHigh">#ECE6F0</item>
+        <item name="colorSurfaceContainerHighest">#E6E0E9</item>
+        <item name="colorError">#B3261E</item>
+    </style>
+
+    <style name="Theme.HYFileManager.Expressive.Dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#D0BCFF</item>
+        <item name="colorOnPrimary">#381E72</item>
+        <item name="colorPrimaryContainer">#4F378B</item>
+        <item name="colorOnPrimaryContainer">#EADDFF</item>
+        <item name="colorSecondary">#CCC2DC</item>
+        <item name="colorOnSecondary">#332D41</item>
+        <item name="colorSecondaryContainer">#4A4458</item>
+        <item name="colorOnSecondaryContainer">#E8DEF8</item>
+        <item name="android:colorBackground">#141218</item>
+        <item name="colorSurface">#141218</item>
+        <item name="colorOnSurface">#E6E0E9</item>
+        <item name="colorOnSurfaceVariant">#CAC4D0</item>
+        <item name="colorOutline">#938F99</item>
+        <item name="colorOutlineVariant">#49454F</item>
+        <item name="colorSurfaceContainer">#211F26</item>
+        <item name="colorSurfaceContainerHigh">#2B2930</item>
+        <item name="colorSurfaceContainerHighest">#36343B</item>
+        <item name="colorError">#F2B8B5</item>
+    </style>
+
 </resources>
