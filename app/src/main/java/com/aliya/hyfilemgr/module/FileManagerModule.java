@@ -352,6 +352,8 @@ public class FileManagerModule extends HyVqModule {
     private static int uiTheme = 0;
     /** 主题/明暗切换 recreate 前记下当前路径，重建后恢复（不留根目录） */
     public static volatile String pendingThemePath = null;
+    /** recreate 前若在设置页：记下 currentSettingsPage（null=不在设置页；""=设置主页；标题=子页），重建后恢复 */
+    public static volatile String pendingSettingsPage = null;
 
     // ── 背景图状态（全局背景）──
     /** 背景层 ImageView（铺在 rootContainer 最底） */
@@ -1191,6 +1193,11 @@ public class FileManagerModule extends HyVqModule {
         scheduleTrashPurge();
 
         reloadAll();
+        final String restoreSettings = pendingSettingsPage;
+        pendingSettingsPage = null;
+        if (restoreSettings != null) {
+            rootContainer.post(() -> restoreSettingsPage(restoreSettings));
+        }
         final String restorePath = pendingThemePath;
         pendingThemePath = null;
         if (restorePath != null && !restorePath.isEmpty()) {
@@ -8498,6 +8505,24 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /** 打开设置主页（内嵌视图） */
+    /** recreate 恢复：按 currentSettingsPage 标题重开对应设置页（未知标题回设置主页）。 */
+    private void restoreSettingsPage(String title) {
+        switch (title) {
+            case "主题设置": showAppearanceSettings(); break;
+            case "存储管理": showInSettingsDialog("存储管理", this::buildStorageManager); break;
+            case "文件管理": showInSettingsDialog("文件管理", this::buildFileSettings); break;
+            case "图片查看器": showInSettingsDialog("图片查看器", this::buildGallerySettings); break;
+            case "视频播放器": showInSettingsDialog("视频播放器", this::buildPlayerSettings); break;
+            case "权限管理": showInSettingsDialog("权限管理", this::buildPermissionManager); break;
+            case "软件更新": showInSettingsDialog("软件更新", this::showUpdatePageBody); break;
+            case "关于": showInSettingsDialog("关于", this::showAboutPageBody); break;
+            case "相册扫描路径": showInSettingsDialog("相册扫描路径", this::buildGalleryPathsSettings); break;
+            case "崩溃日志": showInSettingsDialog("崩溃日志", this::showCrashLogPage); break;
+            case "调试工具": showInSettingsDialog("调试工具", this::buildDebugSettings); break;
+            default: showSettingsPage(); break;
+        }
+    }
+
     private void showSettingsPage() {
         // 标题传 ""：
         //   ① 顶栏不会显示成「设置 | 设置」这种重复；
@@ -10151,6 +10176,7 @@ public class FileManagerModule extends HyVqModule {
                 if (act != null) {
                     try {
                         FileManagerModule.pendingThemePath = (active == null ? null : active.path);
+                        FileManagerModule.pendingSettingsPage = (contentMode == ContentMode.SETTINGS) ? currentSettingsPage : null;
                         UiKit.invalidateColorCache();
                         com.aliya.hyfilemgr.ThemeTransition.capture(act);
                         act.recreate();
@@ -10205,6 +10231,7 @@ public class FileManagerModule extends HyVqModule {
                 if (act != null) {
                     try {
                         FileManagerModule.pendingThemePath = (active == null ? null : active.path);
+                        FileManagerModule.pendingSettingsPage = (contentMode == ContentMode.SETTINGS) ? currentSettingsPage : null;
                         UiKit.invalidateColorCache();
                         com.aliya.hyfilemgr.ThemeTransition.capture(act);
                         act.recreate();
