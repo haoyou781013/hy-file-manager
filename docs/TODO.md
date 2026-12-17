@@ -21,9 +21,9 @@
       （RecyclerView 的 translationX/alpha），且必须：
       原点在 `setData` **之前**设、动画在布局完成后启动、不加缩放
       （缩放回 1 会重新栅格化，观感是「结束才刷新」）
-- [ ] **自适应启动图标**（lint `IconLauncherShape` ×5）
+- [x] **自适应启动图标**（lint `IconLauncherShape` ×5）——mipmap-anydpi-v26 adaptive + drawable/ic_launcher_foreground（inset 18%）
       Android 8+ 桌面按圆形/方形裁切，当前图标边角会被切
-- [ ] **图标资源清理**（lint `IconDipSize` / `IconDuplicatesConfig` ×2）
+- [x] **图标资源清理**（lint `IconDipSize` / `IconDuplicatesConfig` ×2）——各密度 png 修正为 48/72/96/144/192
 
 ## 三、审查遗留（子代理全量审查 50 条，已修批次 1/2/3/4）
 
@@ -42,8 +42,8 @@
       - [x] FileListAdapter DiffUtil：评估后保持现状（已有 3000 项阈值兜底，
             小列表主线程 O(n) 可接受）
       - [ ] 相册一次性建几千个 View（需真机验证滚动，单独一轮）
-      - [ ] PathAlias 零宽别名逃出 IO 层（需追踪分享/背景调用链）
-      - [ ] MainActivity 冷启动外部存储探测（当前代码已无该方法，待确认）
+      - [x] PathAlias 零宽别名逃出 IO 层——已修：2 处 FileProvider.getUriForFile（renderSystemOpeners/doInstall）改用 PathAlias.real 的真实路径；其余调用点审计为仅 IO 内部使用
+      - [x] MainActivity 冷启动外部存储探测——已确认代码中无该方法（MainActivity 295 行，grep 无 ExternalStorage/probe）
 
 ## 四、架构与性能
 

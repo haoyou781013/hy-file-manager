@@ -14990,9 +14990,10 @@ public class FileManagerModule extends HyVqModule {
         int variant = UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant);
         try {
+            // FileProvider 的 URI 会进入系统/第三方：必须用真实路径（零宽别名只用于 IO，不泄漏出去）
             final Uri uri = isUri ? Uri.parse(pathOrUri)
                     : FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider",
-                    AccessRouter.fileOf(pathOrUri));
+                    new File(com.aliya.hyfilemgr.access.PathAlias.real(pathOrUri)));
             final String mime = FileTypes.mimeOf(FileTypes.extOf(name));
             // ── 列出设备上**所有已安装应用**（不限系统/第三方、不限 MIME）──
             // 每个应用标注是否能处理此文件类型：
@@ -15869,7 +15870,7 @@ public class FileManagerModule extends HyVqModule {
         try {
             Uri uri = isUri ? Uri.parse(pathOrUri)
                     : FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider",
-                    AccessRouter.fileOf(pathOrUri));
+                    new File(com.aliya.hyfilemgr.access.PathAlias.real(pathOrUri)));
             Intent i = new Intent(Intent.ACTION_VIEW);
             i.setDataAndType(uri, "application/vnd.android.package-archive");
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
