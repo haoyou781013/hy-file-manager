@@ -10139,6 +10139,7 @@ public class FileManagerModule extends HyVqModule {
                 final android.app.Activity act = hostActivity;
                 if (act != null) {
                     try {
+                        com.aliya.hyfilemgr.ThemeTransition.capture(act);
                         act.recreate();
                     } catch (Throwable t) {
                         UiKit.toast(ctx, "已保存，重启应用后生效");
@@ -10190,6 +10191,7 @@ public class FileManagerModule extends HyVqModule {
                 final android.app.Activity act = hostActivity;
                 if (act != null) {
                     try {
+                        com.aliya.hyfilemgr.ThemeTransition.capture(act);
                         act.recreate();
                     } catch (Throwable t) {
                         UiKit.toast(ctx, "主题已保存，重启应用后生效");

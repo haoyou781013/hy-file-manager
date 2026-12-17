@@ -78,6 +78,7 @@ public class MainActivity extends AppCompatActivity {
 
         markBootOk();
         buildUi();
+        ThemeTransition.play(this);
 
         // 上次异常退出提示：崩溃页可能因进程被杀没来得及展示，
         // 或者用户直接杀了崩溃页。这里补一次轻量提示，并提供日志入口。
