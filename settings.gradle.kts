@@ -1,6 +1,6 @@
 pluginManagement {
     plugins {
-        id("com.android.application") version "8.9.3"
+        id("com.android.application") version "9.3.1"
     }
     repositories {
         maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }

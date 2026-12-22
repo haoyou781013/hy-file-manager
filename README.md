@@ -123,7 +123,7 @@ export ANDROID_HOME=/path/to/android-sdk
 
 环境要求：
 - JDK 17
-- Gradle 8.14 / AGP 8.9.3（AGP 8.9.3 要求 Gradle ≥ 8.11.1，不能用 8.7）
+- Gradle 9.5.0 / AGP 9.3.1（与其余项目统一）
 - compileSdk 36 / minSdk 23 / targetSdk 34
 - **aarch64 设备需自建 aapt2**（官方 build-tools 的 aapt2 只有 x86-64）
 
@@ -138,7 +138,7 @@ export ANDROID_HOME=/path/to/android-sdk
 | 代码生成与重构 | DeepSeek 系列模型 |
 | 代码审查（按职责分区并行，每轮带行号问题清单） | DeepSeek 系列模型 |
 | 文档整理与一致性核对 | DeepSeek 系列模型 |
-| 构建工具链 | Gradle 8.14 / AGP 8.9.3 / JDK 17 |
+| 构建工具链 | Gradle 9.5.0 / AGP 9.3.1 / JDK 17 |
 | aapt2 | 自行编译的 aarch64 版本 2.20-android-16.0.0_r4 |
 
 所有 AI 产出的代码均经过：
