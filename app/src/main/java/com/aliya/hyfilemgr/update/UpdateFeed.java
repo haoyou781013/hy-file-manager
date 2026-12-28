@@ -53,6 +53,37 @@ public final class UpdateFeed {
         public String date;
         public String body;
         public String apkUrl;
+        /** APK 的 SHA-256（清单可缺；有则下载后必须校验） */
+        public String sha256;
+        /** APK 字节数（清单可缺；0 = 未知） */
+        public long size;
+        /**
+         * 按 ABI 拆分的包：abi → 包信息（清单可缺；空 = 只有全量包）。
+         * 例：{"arm64-v8a":"https://.../HYFileManager-1.0.11-arm64-v8a.apk"}
+         *   或 {"arm64-v8a":{"url":"...","sha256":"...","size":5110950}}
+         */
+        public java.util.Map<String, ApkEntry> apks;
+        /** 当前设备选中的 ABI（"universal" = 全量包） */
+        public String chosenAbi;
+        /** 当前设备应使用的包地址（已按 ABI 选好；无匹配时回退 apkUrl） */
+        public String chosenUrl;
+        /** 当前设备应使用的包 sha256（chosenUrl 对应的那份） */
+        public String chosenSha256;
+        /** 当前设备应使用的包大小（0 = 未知） */
+        public long chosenSize;
+    }
+
+    /** 清单 apks 里的一项（单个 ABI 的包） */
+    public static final class ApkEntry {
+        public final String url;
+        public final String sha256;
+        public final long size;
+
+        public ApkEntry(String url, String sha256, long size) {
+            this.url = url == null ? "" : url;
+            this.sha256 = sha256 == null ? "" : sha256;
+            this.size = size;
+        }
     }
 
     /**
@@ -121,6 +152,37 @@ public final class UpdateFeed {
                 it.date = o.optString("publishedAt", "");
                 it.body = o.optString("body", "");
                 it.apkUrl = o.optString("apkUrl", "");
+                // 可选字段：老清单没有，缺失时保持空/0，不影响其余逻辑
+                it.sha256 = o.optString("sha256", "");
+                it.size = o.optLong("size", 0L);
+                // 可选字段：按 ABI 的包（{"arm64-v8a": "url"} 或 {"arm64-v8a": {"url":...,"sha256":...,"size":...}}）
+                it.apks = new java.util.HashMap<>();
+                JSONObject apkObj = o.optJSONObject("apks");
+                if (apkObj != null) {
+                    java.util.Iterator<String> ks = apkObj.keys();
+                    while (ks.hasNext()) {
+                        String k = ks.next();
+                        Object raw = apkObj.opt(k);
+                        if (raw instanceof JSONObject) {
+                            JSONObject ao = (JSONObject) raw;
+                            String u = ao.optString("url", "");
+                            if (u.startsWith("http")) {
+                                it.apks.put(k, new ApkEntry(u,
+                                        ao.optString("sha256", ""), ao.optLong("size", 0L)));
+                            }
+                        } else {
+                            String v = apkObj.optString(k, "");
+                            if (v != null && v.startsWith("http")) {
+                                it.apks.put(k, new ApkEntry(v, "", 0L));
+                            }
+                        }
+                    }
+                }
+                // 默认（未选 ABI）→ 用全量包
+                it.chosenAbi = "universal";
+                it.chosenUrl = it.apkUrl;
+                it.chosenSha256 = it.sha256;
+                it.chosenSize = it.size;
                 if (best == null || it.code > best.code) best = it;
             }
             return best;
@@ -132,17 +194,76 @@ public final class UpdateFeed {
     }
 
     /**
-     * 组装下载源顺序：清单里的 apkUrl（Gitee，实测最快）→ gh-proxy 代理 → GitHub 原始。
+     * 从设备支持的 ABI 列表里挑一个清单有提供的（顺序即优先级）。
      *
-     * <p>apkUrl 指向 Gitee；后两个是 GitHub Release 的同一份文件，用于
-     * Gitee 不可达时兜底。</p>
+     * <p>arm64 机子一般报 [arm64-v8a, armeabi-v7a, armeabi]（Build.SUPPORTED_ABIS），
+     * 先试 arm64-v8a；清单只有 armeabi-v7a 时退而求其次用它 —— 否则老机子
+     * 就下不到任一分包了。都没有就返 "universal"（走全量包）。</p>
+     */
+    public static String pickAbi(UpdateInfo info, String[] abis) {
+        if (info == null || info.apks == null || info.apks.isEmpty()) return "universal";
+        if (abis != null) {
+            for (String a : abis) {
+                if (a != null && info.apks.containsKey(a)) return a;
+            }
+        }
+        return "universal";
+    }
+
+    /**
+     * 按当前设备的 ABI 从 {@code apks} 里挑一份包，写回 {@link UpdateInfo#chosenUrl
+     * chosenUrl / chosenSha256 / chosenSize / chosenAbi}。
+     *
+     * <p>没匹配到 ABI 时回退「universal」→ 再回退 apkUrl（老清单只有全量包）。
+     * 纯函数（不碰 Android API），可直接单测。</p>
+     *
+     * @param abi 设备首选 ABI，例如 {@code Build.SUPPORTED_ABIS[0]}
+     */
+    public static void selectForAbi(UpdateInfo info, String abi) {
+        if (info == null) return;
+        info.chosenAbi = "universal";
+        info.chosenUrl = info.apkUrl == null ? "" : info.apkUrl;
+        info.chosenSha256 = info.sha256 == null ? "" : info.sha256;
+        info.chosenSize = info.size;
+        if (abi == null || abi.isEmpty() || info.apks == null || info.apks.isEmpty()) return;
+
+        ApkEntry e = info.apks.get(abi);
+        if (e != null) {
+            info.chosenAbi = abi;
+        } else {
+            e = info.apks.get("universal");
+            if (e == null) return;   // 没有匹配的 ABI，也没有 universal → 保留 apkUrl
+        }
+        info.chosenUrl = e.url;
+        info.chosenSha256 = e.sha256;
+        info.chosenSize = e.size;
+    }
+
+    /**
+     * GitHub Release 附件名：全量包 {@code HYFileManager-<ver>.apk}，
+     * 分包 {@code HYFileManager-<ver>-<abi>.apk}。
+     */
+    public static String releaseAssetName(String ver, String abi) {
+        String base = "HYFileManager-" + ver;
+        if (abi == null || abi.isEmpty() || "universal".equals(abi)) return base + ".apk";
+        return base + "-" + abi + ".apk";
+    }
+
+    /**
+     * 组装下载源顺序：清单里选中的包地址（Gitee，实测最快）→ gh-proxy 代理 → GitHub 原始。
+     *
+     * <p>用 {@link UpdateInfo#chosenUrl} 而不是 apkUrl：分 ABI 后要让 arm64 设备
+     * 下 arm64 那份（少 1.96 MB）。后两个是 GitHub Release 的同一份文件，
+     * 按 {@link #releaseAssetName} 拼名，用于 Gitee 不可达时兜底。</p>
      */
     public static List<String> buildDownloadSources(UpdateInfo info) {
         List<String> list = new ArrayList<>();
-        String ghName = "HYFileManager-" + info.ver + ".apk";
-        if (info.apkUrl != null && !info.apkUrl.isEmpty() && info.apkUrl.startsWith("http")) {
-            list.add(info.apkUrl);
+        String chosen = info.chosenUrl;
+        if (chosen == null || chosen.isEmpty()) chosen = info.apkUrl;
+        if (chosen != null && !chosen.isEmpty() && chosen.startsWith("http")) {
+            list.add(chosen);
         }
+        String ghName = releaseAssetName(info.ver, info.chosenAbi);
         String ghUrl = REPO_GITHUB + "/releases/download/v" + info.ver + "/" + ghName;
         list.add("https://gh-proxy.com/" + ghUrl);
         list.add(ghUrl);

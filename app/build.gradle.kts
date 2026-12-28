@@ -33,6 +33,23 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
+    // ── ABI 分包：每个 ABI 一个 APK + 保留全量包 ──
+    //
+    // 为什么：release APK 里有 4 份 libzstd-jni.so（dex 38% + libzstd 34% +
+    // resources.arsc 15%）。绝大多数设备只需要自己那一个 ABI。实测 1.0.10：
+    // universal 7,070,131 B，arm64-v8a 5,110,948 B（少 1.96 MB，≈ 28%）。
+    // 保留 universal（全量）两重作用：
+    //   1. 不在列表里的 ABI（如 x86 模拟器、旧 32 位设备）仍能安装；
+    //   2. 更新清单的 apkUrl 仍指向全量包，旧客户端（不认 apks 字段）还能正常升级。
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     // ── 签名配置：复用 HY_VQ 的发布密钥 ──
     // 密钥不在仓库内，从工作区 etc/keys 读取；缺失则回退 debug 签名（不影响本地编译）。
     signingConfigs {

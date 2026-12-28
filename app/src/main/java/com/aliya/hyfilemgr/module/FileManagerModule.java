@@ -6734,8 +6734,8 @@ public class FileManagerModule extends HyVqModule {
             File[] list = ctx.getCacheDir().listFiles();
             if (list == null) return;
             for (File f : list) {
-                if (f.isFile() && f.getName().startsWith("update_")
-                        && f.getName().endsWith(".apk")) {
+                // 含 .apk 与 .apk.part（断点续传的临时文件，同样占空间）
+                if (f.isFile() && f.getName().startsWith("update_")) {
                     //noinspection ResultOfMethodCallIgnored
                     f.delete();
                 }
@@ -6798,8 +6798,8 @@ public class FileManagerModule extends HyVqModule {
             File[] list = ctx.getCacheDir().listFiles();
             if (list == null) return 0;
             for (File f : list) {
-                if (f.isFile() && f.getName().startsWith("update_")
-                        && f.getName().endsWith(".apk")) {
+                // 含 .apk 与 .apk.part
+                if (f.isFile() && f.getName().startsWith("update_")) {
                     n += f.length();
                 }
             }
@@ -7212,8 +7212,14 @@ public class FileManagerModule extends HyVqModule {
     /** 发布日期显示用的空值兜底：清单缺 publishedAt（旧版手工编辑遗漏）时不再出现裸冒号 */
     private UpdateInfo fetchLatestUpdate() {
         // 清单地址、多源回落、versionCode 择优都在 UpdateFeed 里
-        return com.aliya.hyfilemgr.update.UpdateFeed.fetch(
+        UpdateInfo info = com.aliya.hyfilemgr.update.UpdateFeed.fetch(
                 "HYFileManager/" + appVersionName());
+        // 分 ABI 后要挑本机那份（少下 1.96 MB），挑不到就回退全量包
+        if (info != null) {
+            com.aliya.hyfilemgr.update.UpdateFeed.selectForAbi(info,
+                    com.aliya.hyfilemgr.update.UpdateFeed.pickAbi(info, Build.SUPPORTED_ABIS));
+        }
+        return info;
     }
 
     /**
@@ -7306,9 +7312,33 @@ public class FileManagerModule extends HyVqModule {
         });
 
         new Thread(() -> {
-            final File out = new File(ctx.getCacheDir(), "update_" + info.ver + ".apk");
+            // 下载流程：先写 .part（可断点续传）→ 校验 → 改名为正式 .apk
+            // 为什么用 .part：中断/取消/校验失败时，正式名的文件不会被当成可用安装包；
+            // 下次进来还能接着 .part 续（见 UpdateDownload）。
+            final File out = new File(ctx.getCacheDir(),
+                    com.aliya.hyfilemgr.update.UpdateDownload.finalName(info.ver));
+            final File part = new File(ctx.getCacheDir(),
+                    com.aliya.hyfilemgr.update.UpdateDownload.partName(info.ver));
             String lastError = null;
             boolean ok = false;
+
+            // 上次已下载完整（例如校验通过但还没安装就退出）→ 直接校验后装上，不重下
+            try {
+                if (part.isFile() && out.length() <= 0) {
+                    long totalHint = info.chosenSize > 0 ? info.chosenSize : info.size;
+                    if (com.aliya.hyfilemgr.update.UpdateDownload.alreadyComplete(
+                            part, part.length(), totalHint, info.chosenSha256)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        part.renameTo(out);
+                        ok = true;
+                    } else {
+                        //noinspection ResultOfMethodCallIgnored
+                        part.delete();
+                    }
+                }
+            } catch (Throwable t) {
+                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("updateResumeCheck", t);
+            }
 
             for (int si = 0; si < sources.size() && !ok; si++) {
                 if (cancelled.get()) break;
@@ -7324,8 +7354,10 @@ public class FileManagerModule extends HyVqModule {
                     bar.setProgress(0);
                 });
 
-                long[] net = downloadOne(url, out, cancelled, activeConn,
-                        bar, progressText, info.ver);
+                // 用 chosen*（按 ABI 选出的那份包的 sha256/size），而不是全量包的
+                long chosenSize = info.chosenSize > 0 ? info.chosenSize : info.size;
+                long[] net = downloadOne(url, part, out, cancelled, activeConn,
+                        bar, progressText, info.ver, info.chosenSha256, chosenSize);
                 if (cancelled.get()) break;
                 if (net != null && net[0] > 0) {
                     ok = true;
@@ -7349,6 +7381,9 @@ public class FileManagerModule extends HyVqModule {
                     });
                 } else {
                     lastError = (net == null) ? "网络异常" : "下载失败";
+                    // ⚠ 不删 part：下次还能 Range 续传（失败后立刻 delete 就丢掉了
+                    // 已下载的几 MB，下次从头开始）。只删正式名（它是半成品改名来的
+                    // 不可能存在；保留 .delete() 只是防御旧版残留）。
                     //noinspection ResultOfMethodCallIgnored
                     out.delete();
                 }
@@ -7393,42 +7428,82 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /**
-     * 从单个 URL 下载到 out。
+     * 从单个 URL 下载到 .part（支持 Range 断点续传），校验通过后改名为正式 .apk。
      *
-     * @return 成功返回 {已下载字节数, 耗时毫秒}；失败返回 null
+     * <p><b>续传</b>：如果 part 已存在且非空，带 {@code Range: bytes=<已有>-}
+     * 请求；服务端回 206 且 Content-Range 起点对得上 → 追加写（FileOutputStream
+     * 的 append 模式）；回 200（忽略 Range）或 416（越界）→ 从头覆盖写；
+     * 回 206 但起点对不上（代理/CDN 给出怪响应）→ 也从头写，绝不拼接。
+     * 判断逻辑全在 {@link com.aliya.hyfilemgr.update.UpdateDownload#plan}。</p>
+     *
+     * <p><b>SHA-256</b>：如果清单给了 sha256，下载完毕后校验；不符（文件损坏/
+     * 中间被劫持）→ 删 part、返 null（调用方会换下一个源重试）。</p>
+     *
+     * @return 成功返回 {最终文件字节数, 耗时毫秒}；失败返回 null
      */
-    private long[] downloadOne(String url, File out,
+    private long[] downloadOne(String url, File part, File out,
                                java.util.concurrent.atomic.AtomicBoolean cancelled,
                                java.util.concurrent.atomic.AtomicReference<java.net.HttpURLConnection> activeConn,
-                               android.widget.ProgressBar bar, TextView progressText, String ver) {
+                               android.widget.ProgressBar bar, TextView progressText, String ver,
+                               String expectedSha, long expectedSize) {
         java.net.HttpURLConnection conn = null;
         java.io.InputStream in = null;
         final long startMs = System.currentTimeMillis();
         try {
+            long already = part.isFile() ? part.length() : 0L;
+            // 已经完整（上一次下载完了但没改名，或上次校验通过之前断了）→ 不再请求
+            if (already > 0 && com.aliya.hyfilemgr.update.UpdateDownload.alreadyComplete(
+                    part, already, expectedSize, expectedSha)) {
+                //noinspection ResultOfMethodCallIgnored
+                if (out.exists()) out.delete();
+                //noinspection ResultOfMethodCallIgnored
+                part.renameTo(out);
+                return new long[]{out.length(), System.currentTimeMillis() - startMs};
+            }
+
             java.net.URL u = new java.net.URL(url);
             conn = (java.net.HttpURLConnection) u.openConnection();
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", "HYFileManager/" + appVersionName());
+            if (already > 0) conn.setRequestProperty("Range", "bytes=" + already + "-");
             activeConn.set(conn);
             int code = conn.getResponseCode();
-            if (code != 200) throw new java.io.IOException("HTTP " + code);
-            // getContentLengthLong() 需 API 24；getContentLength() 返回 int，
-            // 大于 2GB 的 APK/压缩包会溢出成负数。改读 header 自己解析，
-            // 语义与 getContentLengthLong 相同且 API 1 起就有。
-            long totalTmp = -1L;
-            try {
-                String cl = conn.getHeaderField("Content-Length");
-                if (cl != null) totalTmp = Long.parseLong(cl.trim());
-            } catch (Throwable t) {
-                com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("downloadOne", t);
+            if (code != 200 && code != 206) {
+                throw new java.io.IOException("HTTP " + code);
             }
-            final long total = totalTmp;
+            com.aliya.hyfilemgr.update.UpdateDownload.RangePlan plan =
+                    com.aliya.hyfilemgr.update.UpdateDownload.plan(
+                            already, code, conn.getHeaderField("Content-Range"));
+            if (plan.resume && plan.startByte != already) {
+                // 安全起见：计划说从别的起点续，但我们本地只有 already 字节 → 放弃续传
+                plan = new com.aliya.hyfilemgr.update.UpdateDownload.RangePlan(false, 0, "mismatch");
+            }
+
+            // 总大小：优先用清单里的 size（最可靠），其次 Content-Range 的总量，
+            // 最后是 Content-Length（206 时为剩余量，要加上 already）；
+            // getContentLengthLong() 需 API 24，改读 header 自己解析（同旧实现）。
+            long total = expectedSize > 0 ? expectedSize : -1L;
+            if (total <= 0) {
+                long[] cr = com.aliya.hyfilemgr.update.UpdateDownload.parseContentRange(
+                        conn.getHeaderField("Content-Range"));
+                if (cr != null && cr[2] > 0) total = cr[2];
+            }
+            if (total <= 0) {
+                try {
+                    String cl = conn.getHeaderField("Content-Length");
+                    if (cl != null) total = Long.parseLong(cl.trim()) + (plan.resume ? already : 0);
+                } catch (Throwable t) {
+                    com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("downloadOne", t);
+                }
+            }
+            final long fTotal = total;
             in = conn.getInputStream();
-            long got = 0;
+            long got = plan.resume ? already : 0L;
+            final long fStartGot = got;
             long lastPost = 0;
-            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(part, plan.resume)) {
                 byte[] buf = new byte[16384];
                 int r;
                 while ((r = in.read(buf)) > 0) {
@@ -7443,20 +7518,59 @@ public class FileManagerModule extends HyVqModule {
                         final long elapsed = now - startMs;
                         handler.post(() -> {
                             if (detached) return;
-                            int pct = total > 0 ? (int) (fGot * 100 / total) : 0;
+                            int pct = fTotal > 0 ? (int) (fGot * 100 / fTotal) : 0;
                             bar.setProgress(pct);
-                            progressText.setText(SettingsFormat.formatDownloadProgress(fGot, total, elapsed));
+                            progressText.setText(SettingsFormat.formatDownloadProgress(
+                                    fGot, fTotal, elapsed));
                         });
                     }
                 }
             }
-            return new long[]{got, System.currentTimeMillis() - startMs};
+            // 完整性：大小对不上（服务器断流）→ 不算成功，留着 part 下次续传
+            if (fTotal > 0 && part.length() != fTotal) {
+                android.util.Log.w("HyUpdate", "size mismatch: got=" + part.length()
+                        + " expected=" + fTotal);
+                return null;
+            }
+            // 清单给了 sha256 就要校验：下载损坏/被中间人改了都会被拦下
+            if (expectedSha != null && !expectedSha.isEmpty()
+                    && !com.aliya.hyfilemgr.update.UpdateDownload.sha256Matches(part, expectedSha)) {
+                android.util.Log.w("HyUpdate", "sha256 mismatch, drop part");
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();   // 内容已经不对了，不能留着续传
+                return null;
+            }
+            // 校验通过 → 原子改名成正式名
+            //noinspection ResultOfMethodCallIgnored
+            if (out.exists()) out.delete();
+            if (!part.renameTo(out)) {
+                // 极少数情况 rename 失败（跨挂载点等）：复制一份
+                copyFileSimple(part, out);
+            }
+            return new long[]{out.length(), System.currentTimeMillis() - startMs};
         } catch (Throwable t) {
             return null;
         } finally {
             activeConn.set(null);
             try { if (in != null) in.close(); } catch (Throwable ignored) { }
             try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** 简单文件复制（rename 失败时的兜底） */
+    private static void copyFileSimple(File src, File dst) {
+        java.io.InputStream i = null;
+        java.io.OutputStream o = null;
+        try {
+            i = new java.io.FileInputStream(src);
+            o = new java.io.FileOutputStream(dst);
+            byte[] b = new byte[65536];
+            int n;
+            while ((n = i.read(b)) > 0) o.write(b, 0, n);
+        } catch (Throwable ignored) {
+        } finally {
+            try { if (i != null) i.close(); } catch (Throwable ignored) { }
+            try { if (o != null) o.close(); } catch (Throwable ignored) { }
         }
     }
 
