@@ -3,6 +3,54 @@
 > 更新：2026-12-28 · 当前版本 1.0.11（vc17）。
 > 本文件替代会话内的临时清单；完成一项就删一行，新增项补在最前面。
 
+## 0. 下一版（1.0.12）待办
+
+> 建于 2026-12-28（1.0.11 发布后）。这里的条目按「做不做」与「先后」排序，
+> 做完一项就在这里打勾，不直接删（发版时统一清）。
+
+### 0.1 已调研、可直接开工
+
+- [ ] **测试版（beta）更新通道**（方案 A，详细方案见 2026-12-28 调研，未落文档）
+      - `UpdateFeed.parse()` 增加 prerelease 过滤：普通用户只看稳定版；
+        开了开关才接受 `X.Y.Z-beta.N`
+      - `UpdateInfo` 增加 `prerelease` 字段（versions.json 里已有该字段，现在代码完全不读）
+      - UI：设置 → 软件更新 加「接收测试版」开关（`PREF_ACCEPT_PRERELEASE`，默认关）
+      - beta 版本号规则：`1.0.12-beta.1`，**versionCode 必须单调递增**（否则装了稳定版收不到测试版）
+      - Gitee Release 建 beta 时必须传 `prerelease: true`（API 参数是字符串 `"true"`）
+      - 参考 HY_VQ 踩过的坑：Gitee releases 列表**不按时间排序**、tag 缺 `v` 前缀、
+        `hasPrerelease` 判断不可靠 → 只认 versionCode
+- [ ] **Gitee 源不支持 Range 续传（已知限制）**
+      - 实测：Gitee release 下载带 `Range: bytes=0-99` 返回 **200 整包**（不是 206）；
+        GitHub 源返回 206，续传**只在 GitHub 兜底源生效**
+      - 现有代码已防拼坏（`plan()` 见 200 就走覆盖写），但用户走 Gitee 时体验不到续传
+      - 可选方向：① 给 Gitee 换下载域名/自托管（成本高）② 在某源返回 200 时
+        给进度文案提示「本源不支持续传，已重新下载」③ 暂不处理
+- [ ] **GitHub Actions CI 构建**（调研过，尚未建）
+      - 当前仓库**无 `.github/` 目录、0 个 workflow**；vovotool 有
+        `.github/workflows/build-apk.yml` 可参考
+      - 卡点：GitHub Actions 权限 API 返 403（fine-grained token 无 `actions` 权限）
+        → 需要能建 workflow 的 token 或网页端手工建
+      - 环境：项目用 `gradlew`（LF 行尾正常）、wrapper jar 已入库；
+        Gradle 9.5.0 走腾讯镜像（`maven.aliyun` 不可用，HEAD 404）
+      - 目标：push tag 时自动跑单测 + `assembleRelease` + 上传产物，免得手动构建
+
+### 0.2 体验待办（原「二、功能与观感」延续）
+
+- [ ] **目录切换过渡**（容器级动画，**不用 ItemAnimator**）—— 详见「二」
+- [ ] **相册一次性建几千个 View**（真机验证滚动手感；审查 5 遗留项）—— 详见「三」
+
+### 0.3 技术债（原「四、架构与性能」延续）
+
+- [ ] P1-5 token 增量迁移 / P1-7 大目录分页 / P2-8 拆分 `FileManagerModule` /
+      P2-9 基准脚本 —— 详见「四」
+
+### 0.4 流程约定（已生效，发版时照做）
+
+- [x] issue 回复规范：加「本回复由 AI 辅助生成」一行、少用专业名词、
+      下载链接 GitHub 优先 Gitee 备用 → 见 `07-记忆库/54-issue回复规范.md`
+- [ ] 下次发版前确认：`versions.json` 条目要带 `sha256` / `size` / `apks`（四 ABI），
+      两端 Release 各传 5 个 APK（1.0.11 起的新约定）
+
 ## 一、待发布
 
 - [x] **1.0.9 已发布（2026-12-10，vc15）**
@@ -14,7 +62,7 @@
       - 版本号 17/1.0.11；versions.json 带 sha256/size/apks（四 ABI）；CHANGELOG/README 已更新；DEVLOG 已清空
       - tag v1.0.11 已推 gitee + GitHub
       - 两端 Release 均上传 5 个包（通用 + 4 ABI）
-- [ ] 下一个版本（1.1.0）：见下方功能/审查待办
+- [ ] **下一个版本：1.0.12（待定；若纳入大改动则升 1.1.0）**—— 见下方「0. 下一版待办」
 
 ## 二、功能与观感
 
@@ -67,15 +115,15 @@
 
 ## 五、构建与环境（本机约束）
 
-- 构建命令（**低内存，避免把 AiCode 自己搞死**）：
+- 构建命令（**2026-12-28 更新：JDK21 + Gradle 9.5.0**；构建在 proot 副本里做）：
   ```bash
-  cd ~/workspace/HY文件管理
-  export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64 ANDROID_HOME=/opt/android-sdk
-  /opt/gradle/gradle-8.14/bin/gradle assembleRelease --no-daemon --console=plain \
-    --max-workers=1 --no-build-cache \
-    -Dorg.gradle.jvmargs="-Xmx1400m -XX:MaxMetaspaceSize=384m" \
-    -Dkotlin.compiler.execution.strategy=in-process -Dorg.gradle.parallel=false
+  cd /root/proj
+  export JAVA_HOME=/opt/jdk21 ANDROID_HOME=/opt/android-sdk \
+         GRADLE_USER_HOME=/root/.gradle HY_KEYS_DIR=/root/keys
+  /root/.gradle/wrapper/dists/gradle-9.5.0-all/1rsjz3joo2ioxecfvvnmxyd43/gradle-9.5.0/bin/gradle \
+    :app:assembleRelease --offline
   ```
+  （`./gradlew` 在 proot bash 下报 `Syntax error: "(" unexpected`，直接用上面的 gradle 路径）
 - 装机：Shizuku → `cat <工作区真实路径> > /data/local/tmp/x.apk && pm install -r`
 - 构建后如出现 `java` 进程 RSS 1.7G 常驻，是 Gradle single-use daemon 残留，
   可 `kill <pid>`（2026-12-08 实测，杀掉后可用内存 +1.85 GB）
@@ -86,4 +134,4 @@
 - ❌ 用自定义 `RecyclerView.ItemAnimator`（整表替换必崩）
 - ❌ 对 RecyclerView 做缩放动画（结束回 1 时重新栅格化，观感是闪烁）
 - ❌ 删 `.git` 里的 `.l2s.tmp_*` 文件（那是 git 对象本体，会毁仓库）
-- ❌ 用 Gradle 8.7 构建本项目（AGP 8.9.3 要求 ≥ 8.11.1）
+- ❌ 用 Gradle 8.7 构建本项目（现 AGP 9.3.1 需 Gradle 9.5.0）
