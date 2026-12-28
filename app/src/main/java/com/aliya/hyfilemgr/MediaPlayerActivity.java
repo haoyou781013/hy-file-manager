@@ -1186,7 +1186,7 @@ public class MediaPlayerActivity extends Activity {
             t.setTextColor(cur ? UiKit.color(this,
                     com.google.android.material.R.attr.colorOnPrimary)
                     : UiKit.color(this, com.google.android.material.R.attr.colorOnSurface));
-            t.setBackground(UiKit.rounded(this, 10, UiKit.color(this,
+            t.setBackground(UiKit.rounded(this, UiKit.RADIUS_SMALL, UiKit.color(this,
                     cur ? com.google.android.material.R.attr.colorPrimary
                         : com.google.android.material.R.attr.colorSurfaceContainerHigh), 0));
             t.setClickable(true);
@@ -1241,7 +1241,7 @@ public class MediaPlayerActivity extends Activity {
             t.setTextColor(cur ? UiKit.color(this,
                     com.google.android.material.R.attr.colorOnPrimary)
                     : UiKit.color(this, com.google.android.material.R.attr.colorOnSurface));
-            t.setBackground(UiKit.rounded(this, 10, UiKit.color(this,
+            t.setBackground(UiKit.rounded(this, UiKit.RADIUS_SMALL, UiKit.color(this,
                     cur ? com.google.android.material.R.attr.colorPrimary
                         : com.google.android.material.R.attr.colorSurfaceContainerHigh), 0));
             t.setClickable(true);

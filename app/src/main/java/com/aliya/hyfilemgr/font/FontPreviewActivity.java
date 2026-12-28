@@ -16,6 +16,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.aliya.hyfilemgr.ui.UiKit;
+
 import java.io.File;
 
 /**
@@ -197,7 +199,7 @@ public class FontPreviewActivity extends Activity {
 
         TextView back = new TextView(this);
         back.setText("‹");
-        back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        back.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_DISPLAY);
         back.setTextColor(0xFFFFFFFF);
         back.setGravity(Gravity.CENTER);
         back.setPadding(dp(10), 0, dp(14), dp(4));
@@ -206,7 +208,7 @@ public class FontPreviewActivity extends Activity {
 
         TextView tvTitle = new TextView(this);
         tvTitle.setText(title);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         tvTitle.setTypeface(null, Typeface.BOLD);
         tvTitle.setTextColor(0xFFFFFFFF);
         tvTitle.setSingleLine(true);
@@ -216,7 +218,7 @@ public class FontPreviewActivity extends Activity {
 
         // 状态条
         TextView status = new TextView(this);
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         status.setPadding(dp(14), 0, dp(14), dp(10));
         if (loadError != null) {
             status.setText("加载失败：" + loadError);
@@ -230,7 +232,7 @@ public class FontPreviewActivity extends Activity {
         // 预览输入框
         input = new EditText(this);
         input.setText(sampleText);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         input.setTextColor(0xFFD5DBE5);
         input.setHintTextColor(0xFF5A6472);
         input.setHint("输入要预览的文字…");
@@ -287,7 +289,7 @@ public class FontPreviewActivity extends Activity {
             err.setText("无法预览该字体\n\n" + loadError
                     + "\n\n可能原因：文件损坏、格式不受支持（如部分 TTC/WOFF2），"
                     + "或文件不是真正的字体。");
-            err.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            err.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             err.setTextColor(0xFFFF6B6B);
             err.setLineSpacing(dp(4), 1f);
             sampleBox.addView(err);
@@ -298,7 +300,7 @@ public class FontPreviewActivity extends Activity {
             // 字号标注
             TextView tag = new TextView(this);
             tag.setText(sp + " sp");
-            tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             tag.setTextColor(0xFF5A6472);
             LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

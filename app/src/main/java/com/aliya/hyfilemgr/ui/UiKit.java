@@ -311,7 +311,7 @@ public final class UiKit {
 
             android.widget.TextView title = new android.widget.TextView(context);
             title.setText("操作失败");
-            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TYPE_BODY_LARGE);
             title.setTypeface(null, android.graphics.Typeface.BOLD);
             title.setTextColor(color(context,
                     com.google.android.material.R.attr.colorError));
@@ -320,7 +320,7 @@ public final class UiKit {
 
             android.widget.TextView body = new android.widget.TextView(context);
             body.setText(message);
-            body.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
+            body.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TYPE_BODY);
             body.setTextColor(color(context,
                     com.google.android.material.R.attr.colorOnSurface));
             body.setLineSpacing(dp(context, 2), 1f);
@@ -338,7 +338,7 @@ public final class UiKit {
             btns.setGravity(android.view.Gravity.END);
             android.widget.TextView ok = new android.widget.TextView(context);
             ok.setText("知道了");
-            ok.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
+            ok.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TYPE_BODY);
             ok.setTypeface(null, android.graphics.Typeface.BOLD);
             ok.setTextColor(color(context,
                     com.google.android.material.R.attr.colorPrimary));
@@ -1037,7 +1037,7 @@ public final class UiKit {
 
         TextView titleView = new TextView(context);
         titleView.setText(title == null ? "" : title);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, TYPE_BODY_LARGE);
         titleView.setTextColor(onSurface);
         titleView.setTypeface(null, android.graphics.Typeface.BOLD);
         textCol.addView(titleView);
@@ -1045,7 +1045,7 @@ public final class UiKit {
         if (desc != null && !desc.isEmpty()) {
             TextView descView = new TextView(context);
             descView.setText(desc);
-            descView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            descView.setTextSize(TypedValue.COMPLEX_UNIT_SP, TYPE_BODY);
             descView.setTextColor(onSurfaceVariant);
             LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1061,7 +1061,7 @@ public final class UiKit {
     public static TextView sectionHeader(Context context, String text) {
         TextView tv = new TextView(context);
         tv.setText(text == null ? "" : text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, TYPE_BODY);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
         tv.setTextColor(color(context, com.google.android.material.R.attr.colorOnSurfaceVariant));
         tv.setPadding(dp(context, 4), dp(context, 12), dp(context, 4), dp(context, 6));

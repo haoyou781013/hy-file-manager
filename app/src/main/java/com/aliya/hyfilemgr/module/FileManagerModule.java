@@ -1389,7 +1389,7 @@ public class FileManagerModule extends HyVqModule {
 
         pathText = new TextView(ctx);
         // 13sp：顶栏现在 46dp 高，12sp 显得发虚（用户反馈路径字偏小）
-        pathText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        pathText.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         pathText.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         pathText.setSingleLine(true);
         pathText.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
@@ -1400,7 +1400,7 @@ public class FileManagerModule extends HyVqModule {
         // 路径右侧下拉箭头（提示可点击展开层级）
         TextView caret = new TextView(ctx);
         caret.setText("▾");
-        caret.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        caret.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         caret.setGravity(Gravity.CENTER_VERTICAL);
         caret.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         LinearLayout.LayoutParams caretLp = new LinearLayout.LayoutParams(
@@ -1487,7 +1487,7 @@ public class FileManagerModule extends HyVqModule {
                     row.setBackgroundResource(R.drawable.bg_ripple);
 
                     tv1 = new TextView(ctx);
-                    tv1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    tv1.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
                     tv1.setTextColor(UiKit.color(ctx,
                             com.google.android.material.R.attr.colorOnSurface));
                     tv1.setSingleLine(true);
@@ -1496,7 +1496,7 @@ public class FileManagerModule extends HyVqModule {
 
                     if (sub != null) {
                         tv2 = new TextView(ctx);
-                        tv2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                        tv2.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
                         tv2.setTextColor(UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorOnSurfaceVariant));
                         tv2.setSingleLine(true);
@@ -1541,7 +1541,7 @@ public class FileManagerModule extends HyVqModule {
         final android.widget.EditText et = new android.widget.EditText(ctx);
         et.setText(displayPath(active.path));
         et.setSingleLine(true);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         et.setSelectAllOnFocus(false);
         et.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
@@ -1641,7 +1641,7 @@ public class FileManagerModule extends HyVqModule {
         panel.setOrientation(LinearLayout.VERTICAL);
         int surface = UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh);
         int stroke = UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant);
-        android.graphics.drawable.GradientDrawable gd = UiKit.rounded(ctx, 14,
+        android.graphics.drawable.GradientDrawable gd = UiKit.rounded(ctx, UiKit.RADIUS_MEDIUM,
                 (surface & 0x00FFFFFF) | 0xF2000000, stroke);
         panel.setBackground(gd);
         int p4 = dp(4);
@@ -1693,9 +1693,9 @@ public class FileManagerModule extends HyVqModule {
         bar.setText(Build.VERSION.SDK_INT >= 30
                 ? "⚠ 未开启「所有文件访问」：虚拟视图可浏览，读写受限，点此授权"
                 : "⚠ 未授予存储权限：点此授权，否则看不到文件");
-        bar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        bar.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         bar.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnErrorContainer));
-        bar.setBackground(UiKit.rounded(ctx, 14,
+        bar.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_MEDIUM,
                 UiKit.color(ctx, com.google.android.material.R.attr.colorErrorContainer), 0));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2251,7 +2251,7 @@ public class FileManagerModule extends HyVqModule {
         clipBar.setOrientation(LinearLayout.HORIZONTAL);
         clipBar.setGravity(Gravity.CENTER_VERTICAL);
         int bg = UiKit.color(ctx, com.google.android.material.R.attr.colorSecondaryContainer);
-        clipBar.setBackground(UiKit.rounded(ctx, 14, bg, 0));
+        clipBar.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_MEDIUM, bg, 0));
         int pad = dp(8);
         clipBar.setPadding(pad, pad, pad, pad);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -2261,7 +2261,7 @@ public class FileManagerModule extends HyVqModule {
         clipBar.setVisibility(View.GONE);
 
         clipInfo = new TextView(ctx);
-        clipInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        clipInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         clipInfo.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSecondaryContainer));
         clipBar.addView(clipInfo, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -2285,7 +2285,7 @@ public class FileManagerModule extends HyVqModule {
                 com.google.android.material.R.attr.colorSurfaceContainerHigh);
         int stroke = UiKit.color(ctx,
                 com.google.android.material.R.attr.colorPrimary);
-        opBar.setBackground(UiKit.rounded(ctx, 16, surface, stroke));
+        opBar.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_LARGE, surface, stroke));
         int pad = dp(10);
         opBar.setPadding(pad, dp(8), pad, dp(8));
         // LayoutParams 由外层 FrameLayout 指定（底部对齐叠加）
@@ -2296,7 +2296,7 @@ public class FileManagerModule extends HyVqModule {
 
         // ── 第一行：已选计数 ──
         opCount = new TextView(ctx);
-        opCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        opCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         opCount.setTypeface(null, android.graphics.Typeface.BOLD);
         opCount.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorPrimary));
@@ -2351,7 +2351,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tv.setGravity(Gravity.CENTER);
@@ -2397,7 +2397,7 @@ public class FileManagerModule extends HyVqModule {
         int bg = UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerLow);
         // 加主色描边：与多选栏视觉统一，浮在列表上时也有清晰边界
         int navStroke = UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary);
-        bottomNav.setBackground(UiKit.rounded(ctx, 16, bg, navStroke));
+        bottomNav.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_LARGE, bg, navStroke));
         int pad = dp(4);
         bottomNav.setPadding(pad, 0, pad, 0);
         // 固定高度：WRAP_CONTENT 会随内部按钮 padding 飘，导致"太高"
@@ -4336,7 +4336,7 @@ public class FileManagerModule extends HyVqModule {
         panel.setOrientation(LinearLayout.VERTICAL);
         int surface = UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh);
         int stroke = UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant);
-        android.graphics.drawable.GradientDrawable gd = UiKit.rounded(ctx, 14,
+        android.graphics.drawable.GradientDrawable gd = UiKit.rounded(ctx, UiKit.RADIUS_MEDIUM,
                 (surface & 0x00FFFFFF) | 0xF2000000, stroke);
         panel.setBackground(gd);
         int p4 = dp(4);
@@ -4392,7 +4392,8 @@ public class FileManagerModule extends HyVqModule {
             // 与 setClickable(false) 无关。用了就会出现「禁用项反而有动效」。
             // 换成静态圆角底 + 降不透明度，明确传达「不可用」。
             card.setAlpha(0.35f);
-            card.setBackground(UiKit.rounded(ctx, dp(14), 0x14FFFFFF, 0x26FFFFFF));
+            // 半径直接传 dp 值：UiKit.rounded 内部会再 dp() 一次，此前传 dp(14) 会被二次换算
+            card.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_MEDIUM, 0x14FFFFFF, 0x26FFFFFF));
         }
         if (enabled) {
             // ⚠️ 反馈要「按下就走」，不能等 onClick：
@@ -4441,7 +4442,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView label = new TextView(ctx);
         label.setText(text);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         label.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         label.setGravity(Gravity.CENTER);
         label.setMaxLines(2);
@@ -4487,7 +4488,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -4630,7 +4631,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView label = new TextView(ctx);
         label.setText("设置");
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         label.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         LinearLayout.LayoutParams lbLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -4719,7 +4720,7 @@ public class FileManagerModule extends HyVqModule {
         TextView hint = new TextView(ctx);
         hint.setText("不需要注册账号，直接提交到开发者的 GitHub Issues。\n"
                 + "会自动附带应用版本、机型与系统版本（不含任何文件内容）。");
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         hint.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         hint.setPadding(dp(4), 0, dp(4), dp(8));
@@ -4742,7 +4743,7 @@ public class FileManagerModule extends HyVqModule {
             final int idx = i;
             TextView chip = new TextView(ctx);
             chip.setText(names[i]);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             chip.setPadding(dp(14), dp(7), dp(14), dp(7));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -4762,11 +4763,11 @@ public class FileManagerModule extends HyVqModule {
         // 内容输入
         final android.widget.EditText input = new android.widget.EditText(ctx);
         input.setHint("请描述遇到的问题或建议…");
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         input.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         input.setHintTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
-        input.setBackground(UiKit.rounded(ctx, 10,
+        input.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_SMALL,
                 UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerLow),
                 UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant)));
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -4823,7 +4824,7 @@ public class FileManagerModule extends HyVqModule {
         chip.setTextColor(UiKit.color(ctx, active
                 ? com.google.android.material.R.attr.colorOnPrimary
                 : com.google.android.material.R.attr.colorOnSurfaceVariant));
-        chip.setBackground(UiKit.rounded(ctx, 999,
+        chip.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_PILL,
                 UiKit.color(ctx, active
                         ? com.google.android.material.R.attr.colorPrimary
                         : com.google.android.material.R.attr.colorSurfaceContainerHigh),
@@ -4839,17 +4840,17 @@ public class FileManagerModule extends HyVqModule {
 
         TextView why = new TextView(ctx);
         why.setText(reason + "\n\n以下是你的内容，可以复制后到网页提交：");
-        why.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        why.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         why.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorError));
         why.setPadding(dp(4), 0, dp(4), dp(8));
         box.addView(why);
 
         TextView content = new TextView(ctx);
         content.setText(text);
-        content.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        content.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         content.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         content.setPadding(dp(10), dp(8), dp(10), dp(8));
-        content.setBackground(UiKit.rounded(ctx, 10,
+        content.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_SMALL,
                 UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerLow),
                 UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant)));
         android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
@@ -4964,7 +4965,7 @@ public class FileManagerModule extends HyVqModule {
         for (final String p : loadGalleryPaths()) {
             TextView chip = new TextView(ctx);
             chip.setText(new File(p).getName());
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             chip.setPadding(dp(12), dp(6), dp(12), dp(6));
             chip.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -4973,7 +4974,7 @@ public class FileManagerModule extends HyVqModule {
             chip.setTextColor(UiKit.color(ctx,
                     active ? com.google.android.material.R.attr.colorOnPrimary
                            : com.google.android.material.R.attr.colorOnSurfaceVariant));
-            chip.setBackground(UiKit.rounded(ctx, 999,
+            chip.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_PILL,
                     UiKit.color(ctx, active ? com.google.android.material.R.attr.colorPrimary
                             : com.google.android.material.R.attr.colorSurfaceContainerHigh),
                     active ? 0 : UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant)));
@@ -4984,13 +4985,13 @@ public class FileManagerModule extends HyVqModule {
         // 末尾「+」chip：添加扫描路径（跳设置弹窗）
         TextView add = new TextView(ctx);
         add.setText("＋");
-        add.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        add.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         add.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
         add.setPadding(dp(10), dp(6), dp(10), dp(6));
         add.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         ((LinearLayout.LayoutParams) add.getLayoutParams()).setMargins(dp(2), 0, dp(6), 0);
-        add.setBackground(UiKit.rounded(ctx, 999,
+        add.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_PILL,
                 UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh),
                 UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant)));
         add.setClickable(true);
@@ -5006,7 +5007,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView loading = new TextView(ctx);
         loading.setText("扫描中…");
-        loading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        loading.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         loading.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         loading.setGravity(Gravity.CENTER);
@@ -5084,7 +5085,7 @@ public class FileManagerModule extends HyVqModule {
                 if (fGroups.isEmpty()) {
                     TextView empty = new TextView(ctx);
                     empty.setText("此路径下没有图片\n可在下方 ＋ 或 设置 中添加其它扫描路径");
-                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
                     empty.setTextColor(UiKit.color(ctx,
                             com.google.android.material.R.attr.colorOnSurfaceVariant));
                     empty.setGravity(Gravity.CENTER);
@@ -5107,7 +5108,7 @@ public class FileManagerModule extends HyVqModule {
         if (label != null && !label.isEmpty()) {
             TextView head = new TextView(ctx);
             head.setText(label + "（" + imgs.size() + "）");
-            head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            head.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             head.setTypeface(null, android.graphics.Typeface.BOLD);
             head.setTextColor(UiKit.color(ctx,
                     com.google.android.material.R.attr.colorOnSurfaceVariant));
@@ -5164,7 +5165,7 @@ public class FileManagerModule extends HyVqModule {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 TextView badge = new TextView(ctx);
                 badge.setText("GIF");
-                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
                 badge.setTypeface(null, android.graphics.Typeface.BOLD);
                 badge.setTextColor(0xFFFFFFFF);
                 badge.setBackgroundColor(0x99000000);
@@ -5405,7 +5406,7 @@ public class FileManagerModule extends HyVqModule {
      */
     private TextView settingsTipText() {
         TextView tv = new TextView(ctx);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tv.setLineSpacing(dp(2), 1f);
@@ -5946,7 +5947,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(sectionHeaderInCard("选择目录"));
 
         final TextView pathLabel = new TextView(ctx);
-        pathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        pathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         pathLabel.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         pathLabel.setSingleLine(true);
@@ -6004,7 +6005,7 @@ public class FileManagerModule extends HyVqModule {
                     if (items.isEmpty()) {
                         TextView empty = new TextView(ctx);
                         empty.setText("（这里没有可进入的子目录）");
-                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
                         empty.setTextColor(UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorOnSurfaceVariant));
                         empty.setPadding(dp(8), dp(10), dp(8), dp(10));
@@ -6034,7 +6035,7 @@ public class FileManagerModule extends HyVqModule {
         final EditText input = new EditText(ctx);
         input.setHint("/storage/emulated/0/某个目录");
         input.setSingleLine(true);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         input.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         input.setHintTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOutline));
         input.setPadding(dp(8), dp(10), dp(8), dp(10));
@@ -6088,7 +6089,7 @@ public class FileManagerModule extends HyVqModule {
         TextView tv = new TextView(ctx);
         tv.setText("从扫描列表中移除「" + shown + "」？\n\n"
                 + "只影响相册页的扫描范围，不会删除任何图片文件。");
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         tv.setLineSpacing(0, 1.3f);
         box.addView(tv);
@@ -6139,7 +6140,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView tvTotal = new TextView(ctx);
         tvTotal.setText("统计中…");
-        tvTotal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        tvTotal.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_HEADLINE);
         tvTotal.setTypeface(null, android.graphics.Typeface.BOLD);
         tvTotal.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
@@ -6148,7 +6149,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView tvDetail = new TextView(ctx);
         tvDetail.setText("");
-        tvDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvDetail.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvDetail.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvDetail.setPadding(dp(14), 0, dp(14), dp(10));
@@ -6172,7 +6173,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView devBarLabel = new TextView(ctx);
         devBarLabel.setText("");
-        devBarLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        devBarLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         devBarLabel.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         devBarLabel.setPadding(dp(14), dp(4), dp(14), dp(2));
@@ -6189,7 +6190,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView appBarLabel = new TextView(ctx);
         appBarLabel.setText("");
-        appBarLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        appBarLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         appBarLabel.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         appBarLabel.setPadding(dp(14), dp(4), dp(14), dp(2));
@@ -6204,7 +6205,7 @@ public class FileManagerModule extends HyVqModule {
         // 未被分段覆盖的「其它占用」说明（系统 + 其它应用），避免用户以为统计漏了
         final TextView tvOther = new TextView(ctx);
         tvOther.setText("");
-        tvOther.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvOther.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvOther.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvOther.setLineSpacing(dp(2), 1f);
@@ -6263,7 +6264,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView tvAllClearable = new TextView(ctx);
         tvAllClearable.setText("统计中…");
-        tvAllClearable.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvAllClearable.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvAllClearable.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvAllClearable.setLineSpacing(dp(2), 1f);
@@ -6276,13 +6277,13 @@ public class FileManagerModule extends HyVqModule {
         addToSettingsGroup(box, btns);
 
         TextView clearSel = textButton("清理所选", null);
-        clearSel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        clearSel.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btns.addView(clearSel);
         TextView clearCache = textButton("仅清缓存", null);
-        clearCache.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        clearCache.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btns.addView(clearCache);
         TextView refresh = textButton("刷新", null);
-        refresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        refresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btns.addView(refresh);
 
         clearSel.setOnClickListener(v -> {
@@ -6355,14 +6356,14 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         tvTitle.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         texts.addView(tvTitle);
 
         TextView tvSize = new TextView(ctx);
         tvSize.setText("统计中…");
-        tvSize.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvSize.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvSize.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvSize.setAlpha(0.8f);
@@ -6375,7 +6376,7 @@ public class FileManagerModule extends HyVqModule {
                     try { onClear.run(); } catch (Throwable t) { com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("addStorageItemSelectable", t); } { }
                     refreshStoragePage();
                 }));
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btn.setPadding(dp(10), dp(6), dp(10), dp(6));
         row.addView(btn);
 
@@ -6564,7 +6565,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView label = new TextView(ctx);
         label.setText(name);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         label.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         row.addView(label, new LinearLayout.LayoutParams(
@@ -6572,7 +6573,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView size = new TextView(ctx);
         size.setText(fmtStorageSize(bytes));
-        size.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        size.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         size.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         row.addView(size);
@@ -6604,7 +6605,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tv = new TextView(ctx);
         tv.setText(message);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         box.addView(tv);
 
@@ -6661,14 +6662,14 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         tvTitle.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         texts.addView(tvTitle);
 
         TextView tvSize = new TextView(ctx);
         tvSize.setText(initSize);
-        tvSize.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvSize.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvSize.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvSize.setAlpha(0.8f);
@@ -6676,7 +6677,7 @@ public class FileManagerModule extends HyVqModule {
 
         if (clearable && onClear != null) {
             TextView btn = textButton("清理", v -> onClear.run());
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             btn.setPadding(dp(10), dp(6), dp(10), dp(6));
             row.addView(btn);
         }
@@ -6694,7 +6695,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView msg = new TextView(ctx);
         msg.setText(message);
-        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         msg.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         msg.setLineSpacing(0, 1.3f);
@@ -6856,13 +6857,13 @@ public class FileManagerModule extends HyVqModule {
 
         TextView title = new TextView(ctx);
         title.setText("启动时检查更新");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         title.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         textCol.addView(title);
 
         final TextView sub = new TextView(ctx);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         sub.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         sub.setPadding(0, dp(3), 0, 0);
@@ -6929,14 +6930,14 @@ public class FileManagerModule extends HyVqModule {
 
         TextView curLabel = new TextView(ctx);
         curLabel.setText("当前版本");
-        curLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        curLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         curLabel.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         curTexts.addView(curLabel);
 
         TextView curVer = new TextView(ctx);
         curVer.setText("v" + cur);
-        curVer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        curVer.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_HEADLINE);
         curVer.setTypeface(null, android.graphics.Typeface.BOLD);
         curVer.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
@@ -6948,11 +6949,11 @@ public class FileManagerModule extends HyVqModule {
         // 右侧状态标记：最新 / 有新版本
         final TextView stateBadge = new TextView(ctx);
         stateBadge.setText("未检查");
-        stateBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        stateBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         stateBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
         stateBadge.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
-        stateBadge.setBackground(UiKit.rounded(ctx, 999,
+        stateBadge.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_PILL,
                 UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh),
                 UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant)));
         curCard.addView(stateBadge);
@@ -6960,9 +6961,9 @@ public class FileManagerModule extends HyVqModule {
 
         // ══════ 检查更新按钮 ══════
         TextView checkBtn = textButton("检查更新", null);
-        checkBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        checkBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         checkBtn.setPadding(dp(14), dp(14), dp(14), dp(14));
-        checkBtn.setBackground(UiKit.rounded(ctx, 10,
+        checkBtn.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_SMALL,
                 UiKit.color(ctx, com.google.android.material.R.attr.colorPrimaryContainer), 0));
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -7006,7 +7007,7 @@ public class FileManagerModule extends HyVqModule {
                         setStateBadge(stateBadge, "检查失败", false);
                         TextView err = new TextView(ctx);
                         err.setText("无法连接更新服务器。\n国内网络可访问 Gitee 仓库手动下载：\n" + REPO_GITEE);
-                        err.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                        err.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
                         err.setTextColor(UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorError));
                         err.setLineSpacing(dp(2), 1f);
@@ -7033,16 +7034,16 @@ public class FileManagerModule extends HyVqModule {
         badge.setText(text);
         if (!ok) {
             badge.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorError));
-            badge.setBackground(UiKit.rounded(ctx, 999,
+            badge.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_PILL,
                     UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh),
                     UiKit.color(ctx, com.google.android.material.R.attr.colorError)));
         } else if ("已是最新".equals(text)) {
             badge.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
-            badge.setBackground(UiKit.rounded(ctx, 999,
+            badge.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_PILL,
                     UiKit.color(ctx, com.google.android.material.R.attr.colorPrimaryContainer), 0));
         } else {
             badge.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnPrimary));
-            badge.setBackground(UiKit.rounded(ctx, 999,
+            badge.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_PILL,
                     UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary), 0));
         }
     }
@@ -7066,7 +7067,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView ver = new TextView(ctx);
         ver.setText("v" + info.ver);
-        ver.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        ver.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_TITLE);
         ver.setTypeface(null, android.graphics.Typeface.BOLD);
         ver.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         head.addView(ver);
@@ -7076,7 +7077,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView date = new TextView(ctx);
         date.setText(SettingsFormat.fmtPublishDate(info.date));
-        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         date.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         head.addView(date);
@@ -7095,7 +7096,7 @@ public class FileManagerModule extends HyVqModule {
 
         if (hasNew) {
             TextView dl = textButton("下载并安装", null);
-            dl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            dl.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
             dl.setPadding(dp(12), dp(12), dp(12), dp(12));
             dl.setBackground(UiKit.rounded(ctx, 8,
                     UiKit.color(ctx, com.google.android.material.R.attr.colorPrimaryContainer), 0));
@@ -7263,7 +7264,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView title = new TextView(ctx);
         title.setText("正在下载 v" + info.ver);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         card.addView(title);
@@ -7279,7 +7280,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView progressText = new TextView(ctx);
         progressText.setText("准备中…");
-        progressText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        progressText.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         progressText.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         progressText.setLineSpacing(dp(2), 1f);
@@ -7408,7 +7409,7 @@ public class FileManagerModule extends HyVqModule {
                     tv.setText("下载失败" + (err == null ? "" : "：" + err)
                             + "\n\n已尝试 " + sources.size() + " 个下载源。\n"
                             + "可稍后重试，或到仓库页面手动下载：\n" + REPO_GITEE);
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
                     tv.setTextColor(UiKit.color(ctx,
                             com.google.android.material.R.attr.colorError));
                     tv.setLineSpacing(dp(2), 1f);
@@ -7618,7 +7619,7 @@ public class FileManagerModule extends HyVqModule {
             sb.append('\n').append(SettingsFormat.stripMarkdown(info.body));
         }
         tv.setText(sb.toString());
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         tv.setLineSpacing(dp(3), 1f);
@@ -7796,7 +7797,7 @@ public class FileManagerModule extends HyVqModule {
         android.widget.ScrollView sv = new android.widget.ScrollView(ctx);
         TextView tv = new TextView(ctx);
         tv.setText(content);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         // 等宽字体：堆栈对齐才看得清层级
         tv.setTypeface(android.graphics.Typeface.MONOSPACE);
         tv.setTextIsSelectable(true);       // 允许用户手动选中片段复制
@@ -7874,7 +7875,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView appName = new TextView(ctx);
         appName.setText("HY文件管理");
-        appName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        appName.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_TITLE);
         appName.setTypeface(null, android.graphics.Typeface.BOLD);
         appName.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
@@ -7884,11 +7885,11 @@ public class FileManagerModule extends HyVqModule {
         // 用户看不懂也无需关心；需要时可在下方「应用信息」查到）
         TextView verBadge = new TextView(ctx);
         verBadge.setText("v" + appVersionName());
-        verBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        verBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         verBadge.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnPrimary));
         verBadge.setPadding(dp(9), dp(3), dp(9), dp(3));
-        verBadge.setBackground(UiKit.rounded(ctx, 999,
+        verBadge.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_PILL,
                 UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary), 0));
         LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -7897,7 +7898,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tagline = new TextView(ctx);
         tagline.setText("双窗格文件管理器 · 压缩包直读 · 内置编辑器");
-        tagline.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tagline.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tagline.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
@@ -8027,7 +8028,7 @@ public class FileManagerModule extends HyVqModule {
                 + "文档整理，所有产出均经人工核对与真机验证。\n\n"
                 + "解压能力基于上述第三方库。RAR 为专有格式，"
                 + "本应用仅用 junrar 解压，不提供 RAR 压缩。");
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         desc.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         desc.setLineSpacing(dp(3), 1f);
@@ -8066,7 +8067,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         btn.addView(tv);
@@ -8133,7 +8134,7 @@ public class FileManagerModule extends HyVqModule {
         TextView tip = new TextView(ctx);
         String preview = content.length() > 400 ? content.substring(0, 400) + "\n…" : content;
         tip.setText("共 " + content.length() + " 字符：\n\n" + preview);
-        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tip.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         tip.setTypeface(android.graphics.Typeface.MONOSPACE);
         tip.setPadding(dp(8), dp(8), dp(8), dp(8));
@@ -8225,7 +8226,7 @@ public class FileManagerModule extends HyVqModule {
                 + "· 缩略图缓存、ZIP 浏览缓存、更新包缓存\n\n"
                 + "不会动：\n· 你的文件与回收站内容\n\n"
                 + "清除后应用恢复到初始状态，不可撤销。");
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         tv.setLineSpacing(dp(2), 1f);
         tv.setPadding(dp(4), 0, dp(4), dp(8));
@@ -8594,7 +8595,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tag = new TextView(ctx);
         tag.setText("设置");
-        tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tag.setTypeface(null, android.graphics.Typeface.BOLD);
         tag.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorPrimary));
@@ -8602,14 +8603,14 @@ public class FileManagerModule extends HyVqModule {
 
         TextView sep = new TextView(ctx);
         sep.setText("  |  ");
-        sep.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sep.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         sep.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         title.addView(sep);
 
         settingsTopTitle = new TextView(ctx);
         settingsTopTitle.setText("");
-        settingsTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        settingsTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         settingsTopTitle.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         settingsTopTitle.setSingleLine(true);
@@ -8712,13 +8713,13 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         tvTitle.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         texts.addView(tvTitle);
 
         TextView tvSub = new TextView(ctx);
         tvSub.setText(subtitle);
-        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvSub.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvSub.setAlpha(0.75f);
@@ -9274,11 +9275,11 @@ public class FileManagerModule extends HyVqModule {
             if (bottomNav != null) {
                 int stroke = UiKit.color(ctx,
                         com.google.android.material.R.attr.colorPrimary);
-                bottomNav.setBackground(UiKit.rounded(ctx, 16, translucent, stroke));
+                bottomNav.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_LARGE, translucent, stroke));
             }
             if (topBar != null) topBar.setBackground(topBarSurface());
             if (opBar != null) {
-                opBar.setBackground(UiKit.rounded(ctx, 16, translucent,
+                opBar.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_LARGE, translucent,
                         UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorOutlineVariant)));
             }
@@ -9572,7 +9573,7 @@ public class FileManagerModule extends HyVqModule {
                 com.google.android.material.R.attr.colorSurfaceContainer);
         int a = Math.round(255f * cardAlpha / 100f);
         int fill = (base & 0x00FFFFFF) | (a << 24);
-        return UiKit.rounded(ctx, 14, fill, 0);
+        return UiKit.rounded(ctx, UiKit.RADIUS_MEDIUM, fill, 0);
     }
 
     /**
@@ -9709,11 +9710,11 @@ public class FileManagerModule extends HyVqModule {
             int a = Math.round(255f * cardAlpha / 100f);
             int fill = (baseColor & 0x00FFFFFF) | (a << 24);
             if (bottomNav != null) {
-                bottomNav.setBackground(UiKit.rounded(ctx, 16, fill,
+                bottomNav.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_LARGE, fill,
                         UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary)));
             }
             if (opBar != null) {
-                opBar.setBackground(UiKit.rounded(ctx, 16, fill,
+                opBar.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_LARGE, fill,
                         UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorOutlineVariant)));
             }
@@ -9946,7 +9947,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(sectionHeaderInCard("选择要编辑的文件"));
 
         final TextView pathLabel = new TextView(ctx);
-        pathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        pathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         pathLabel.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         pathLabel.setSingleLine(true);
@@ -9997,7 +9998,7 @@ public class FileManagerModule extends HyVqModule {
                     if (items.isEmpty()) {
                         TextView empty = new TextView(ctx);
                         empty.setText("（这里没有可编辑的文本文件）");
-                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
                         empty.setTextColor(UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorOnSurfaceVariant));
                         empty.setPadding(dp(8), dp(16), dp(8), dp(16));
@@ -10042,7 +10043,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(sectionHeaderInCard("选择图片"));
 
         final TextView pathLabel = new TextView(ctx);
-        pathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        pathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         pathLabel.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         pathLabel.setSingleLine(true);
@@ -10095,7 +10096,7 @@ public class FileManagerModule extends HyVqModule {
                     if (items.isEmpty()) {
                         TextView empty = new TextView(ctx);
                         empty.setText("（这里没有图片）");
-                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
                         empty.setTextColor(UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorOnSurfaceVariant));
                         empty.setPadding(dp(8), dp(10), dp(8), dp(10));
@@ -10134,7 +10135,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView t = new TextView(ctx);
         t.setText(title);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         t.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         row.addView(t);
@@ -10142,7 +10143,7 @@ public class FileManagerModule extends HyVqModule {
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView s2 = new TextView(ctx);
             s2.setText(subtitle);
-            s2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            s2.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             s2.setTextColor(UiKit.color(ctx,
                     com.google.android.material.R.attr.colorOnSurfaceVariant));
             s2.setSingleLine(true);
@@ -10184,7 +10185,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView t = new TextView(ctx);
         t.setText(title);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         t.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         t.setSingleLine(true);
@@ -10194,7 +10195,7 @@ public class FileManagerModule extends HyVqModule {
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView s2 = new TextView(ctx);
             s2.setText(subtitle);
-            s2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            s2.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             s2.setTextColor(UiKit.color(ctx,
                     com.google.android.material.R.attr.colorOnSurfaceVariant));
             s2.setSingleLine(true);
@@ -10240,7 +10241,7 @@ public class FileManagerModule extends HyVqModule {
         TextView hint = new TextView(ctx);
         hint.setText("启动时对比回收站文件的记录时间，超过周期自动清除。\n"
                 + "记录时间 = 文件移入回收站的时刻。");
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         hint.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         hint.setPadding(dp(4), 0, dp(4), dp(8));
@@ -10279,7 +10280,7 @@ public class FileManagerModule extends HyVqModule {
         TextView hint = new TextView(ctx);
         hint.setText("工业风格内置深色，不受此项影响。\n"
                 + "切换后界面会自动重建。");
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         hint.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         hint.setPadding(dp(4), 0, dp(4), dp(8));
@@ -10330,7 +10331,7 @@ public class FileManagerModule extends HyVqModule {
         TextView hint = new TextView(ctx);
         hint.setText("工业风格：深色底 + 琥珀色强调，适合暗光环境。\n"
                 + "切换后界面会自动重建。");
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         hint.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         hint.setPadding(dp(4), 0, dp(4), dp(8));
@@ -10495,7 +10496,7 @@ public class FileManagerModule extends HyVqModule {
             hint.setText("若开启后仍无法启动：adb shell am start 前先执行\n"
                     + "adb shell run-as com.aliya.hyfilemgr …\n"
                     + "或直接卸载重装（设置会保留在带外备份）");
-            hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             hint.setTextColor(UiKit.color(ctx,
                     com.google.android.material.R.attr.colorOnSurfaceVariant));
             hint.setAlpha(0.7f);
@@ -10699,7 +10700,7 @@ public class FileManagerModule extends HyVqModule {
     private void addDensityPickerRow(LinearLayout box) {
         final String[] names = {"紧凑", "标准", "宽松"};
         final TextView value = new TextView(ctx);
-        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         value.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorPrimary));
         value.setText(names[Math.max(0, Math.min(2, listDensity - 1))] + "  ▾");
@@ -10746,7 +10747,7 @@ public class FileManagerModule extends HyVqModule {
 
             TextView tv = new TextView(ctx);
             tv.setText(names[i]);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             tv.setTextColor(UiKit.color(ctx, cur
                     ? com.google.android.material.R.attr.colorPrimary
                     : com.google.android.material.R.attr.colorOnSurface));
@@ -10756,7 +10757,7 @@ public class FileManagerModule extends HyVqModule {
             if (cur) {
                 TextView tick = new TextView(ctx);
                 tick.setText("✓");
-                tick.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                tick.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
                 tick.setTextColor(UiKit.color(ctx,
                         com.google.android.material.R.attr.colorPrimary));
                 row.addView(tick);
@@ -10808,7 +10809,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView t = new TextView(ctx);
         t.setText(title);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         t.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         row.addView(t, new LinearLayout.LayoutParams(
@@ -10859,7 +10860,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvTitle.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         titleRow.addView(tvTitle, new LinearLayout.LayoutParams(
@@ -10867,7 +10868,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvValue = new TextView(ctx);
         tvValue.setText(initValue);
-        tvValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvValue.setTypeface(null, android.graphics.Typeface.BOLD);
         tvValue.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorPrimary));
@@ -10896,7 +10897,7 @@ public class FileManagerModule extends HyVqModule {
             for (int i = 0; i < tickLabels.length; i++) {
                 TextView tv = new TextView(ctx);
                 tv.setText(tickLabels[i]);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
                 tv.setTextColor(UiKit.color(ctx,
                         com.google.android.material.R.attr.colorOnSurfaceVariant));
                 tv.setAlpha(0.7f);
@@ -10969,7 +10970,7 @@ public class FileManagerModule extends HyVqModule {
         // 匹配缺陷的非官方行为）。功能保留，但明确告诉用户这不是官方能力。
         android.widget.TextView aliasNote = new android.widget.TextView(ctx);
         aliasNote.setText("提示：Android/data、Android/obb 的访问依赖系统别名路径（非官方行为），系统更新后可能失效。");
-        aliasNote.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+        aliasNote.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         aliasNote.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         aliasNote.setAlpha(0.75f);
@@ -11100,7 +11101,7 @@ public class FileManagerModule extends HyVqModule {
         trashHeader.addView(trashArrow);
         TextView trashTitle = new TextView(ctx);
         trashTitle.setText("回收站");
-        trashTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        trashTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         trashTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         trashTitle.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
@@ -11163,13 +11164,13 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvTitle.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         texts.addView(tvTitle);
 
         TextView tvSub = new TextView(ctx);
         tvSub.setText(status);
-        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvSub.setTextColor(UiKit.color(ctx, ok
                 ? com.google.android.material.R.attr.colorPrimary
                 : com.google.android.material.R.attr.colorOnSurfaceVariant));
@@ -11235,7 +11236,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView title = new TextView(ctx);
         title.setText("HY 文件管理");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         title.setSingleLine(true);
@@ -11244,7 +11245,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView sub = new TextView(ctx);
         sub.setText("v" + appVersion() + "  ·  本地文件");
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         sub.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         sub.setAlpha(0.75f);
         sub.setSingleLine(true);
@@ -11291,7 +11292,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView tvLeft = new TextView(ctx);
         tvLeft.setText("存储空间");
-        tvLeft.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvLeft.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvLeft.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvLeft.setSingleLine(true);
         labelRow.addView(tvLeft, new LinearLayout.LayoutParams(
@@ -11299,7 +11300,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView tvPct = new TextView(ctx);
         tvPct.setText("—");
-        tvPct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvPct.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvPct.setTypeface(null, android.graphics.Typeface.BOLD);
         tvPct.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
         tvPct.setSingleLine(true);
@@ -11324,7 +11325,7 @@ public class FileManagerModule extends HyVqModule {
         // 底部：可用空间
         final TextView tvFree = new TextView(ctx);
         tvFree.setText("可用 —");
-        tvFree.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvFree.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvFree.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvFree.setAlpha(0.7f);
         tvFree.setSingleLine(true);
@@ -11408,7 +11409,7 @@ public class FileManagerModule extends HyVqModule {
         // 当前路径（次要信息，弱化显示）
         TextView curPath = new TextView(ctx);
         curPath.setText(displayPath(active.path));
-        curPath.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        curPath.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         curPath.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         curPath.setAlpha(0.6f);
         curPath.setSingleLine(true);
@@ -11457,7 +11458,7 @@ public class FileManagerModule extends HyVqModule {
 
             TextView authBtn = new TextView(ctx);
             authBtn.setText("＋授权目录");
-            authBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            authBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             authBtn.setGravity(Gravity.CENTER);
             authBtn.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
             authBtn.setBackground(UiKit.rounded(ctx, 0,
@@ -11560,7 +11561,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tv = new TextView(ctx);
         tv.setText(title);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
         tv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
@@ -11568,7 +11569,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView sub = new TextView(ctx);
         sub.setText(subtitle);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         sub.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         sub.setAlpha(0.72f);
@@ -11643,7 +11644,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tv = new TextView(ctx);
         tv.setText(title);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
         tv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
@@ -11840,7 +11841,7 @@ public class FileManagerModule extends HyVqModule {
         delBtn.setText("删除");
         delBtn.setGravity(Gravity.CENTER);
         delBtn.setTextColor(android.graphics.Color.WHITE);
-        delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         delBtn.setBackground(UiKit.rounded(ctx, 0, 0xFFE53935, 0)); // 方角删除按钮
         FrameLayout.LayoutParams delLp = new FrameLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.MATCH_PARENT);
         delLp.gravity = Gravity.END;
@@ -11893,7 +11894,7 @@ public class FileManagerModule extends HyVqModule {
         top.addView(icon, new LinearLayout.LayoutParams(s, s));
         TextView tv = new TextView(ctx);
         tv.setText(e.title);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         // 未选中行原先用 colorOnSurface 但背景是 colorSurfaceContainerLow，
         // 在浅色主题下两者亮度接近、对比不足。改为加粗 + 全不透明正文色。
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -11917,7 +11918,7 @@ public class FileManagerModule extends HyVqModule {
         if (e.subtitle != null && !e.subtitle.isEmpty()) {
             TextView sub = new TextView(ctx);
             sub.setText(e.subtitle);
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             // 副标题原用 colorOnSurfaceVariant（灰），与卡片背景对比偏弱。
             // 改用正文色 + 75% 不透明度：仍明显弱于标题，但可读性更好。
             sub.setTextColor(UiKit.color(ctx,
@@ -12252,7 +12253,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tv = new TextView(ctx);
         tv.setText(sb.toString());
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         tv.setLineSpacing(0, 1.25f);
         tv.setPadding(dp(4), dp(4), dp(4), dp(4));
@@ -12301,7 +12302,7 @@ public class FileManagerModule extends HyVqModule {
 
         // ⭐ v2.8.0 root 属性：权限 / 属主 / SELinux 上下文（App 侧拿不到，需 root stat）
         final TextView rootTv = new TextView(ctx);
-        rootTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        rootTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         rootTv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         rootTv.setLineSpacing(0, 1.3f);
@@ -12362,7 +12363,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tv = new TextView(ctx);
         tv.setText(sb.toString().trim());
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         tv.setLineSpacing(0, 1.3f);
 
@@ -12378,7 +12379,7 @@ public class FileManagerModule extends HyVqModule {
         if (!inTrash && trashEnabled) {
             final android.widget.CheckBox cb = new android.widget.CheckBox(ctx);
             cb.setText("移入回收站（可恢复）");
-            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             cb.setTextColor(UiKit.color(ctx,
                     com.google.android.material.R.attr.colorOnSurface));
             cb.setChecked(thisTimeTrash[0]);
@@ -12391,7 +12392,7 @@ public class FileManagerModule extends HyVqModule {
 
             TextView tip = new TextView(ctx);
             tip.setText("仅本次生效，默认值在 设置 → 文件管理 → 回收站 中调整");
-            tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             tip.setTextColor(UiKit.color(ctx,
                     com.google.android.material.R.attr.colorOnSurfaceVariant));
             tip.setAlpha(0.7f);
@@ -12641,7 +12642,7 @@ public class FileManagerModule extends HyVqModule {
         topBar.addView(toolIcon(R.drawable.ic_menu, v -> showEditorDrawer()));
         editorHeader = new TextView(ctx);
         editorHeader.setText("编辑器");
-        editorHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        editorHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         editorHeader.setTypeface(null, android.graphics.Typeface.BOLD);
         editorHeader.setSingleLine(true);
         editorHeader.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -12700,7 +12701,7 @@ public class FileManagerModule extends HyVqModule {
 
         // 状态行：编码 · 行尾 · 行/列 · 字符实时统计
         editorStat = new TextView(ctx);
-        editorStat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        editorStat.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         editorStat.setTextColor(pal[2]);
         box.addView(editorStat);
 
@@ -12789,7 +12790,7 @@ public class FileManagerModule extends HyVqModule {
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(dp(8), 0, 0, 0);
-            item.setBackground(UiKit.rounded(ctx, dp(6), active ? activeColor : idleColor, 0));
+            item.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_XS, active ? activeColor : idleColor, 0));
             // 触摸目标：标签高 44dp（原 30dp 低于无障碍标准）。
             // 这里取 44 而非 48 是空间取舍——标签栏横向排列，48dp 会挤掉一行内容；
             // 44dp 是 Material 对「密集列表项」的下限，关闭按钮另用 minWidth/minHeight 补足。
@@ -12799,7 +12800,7 @@ public class FileManagerModule extends HyVqModule {
             item.setLayoutParams(lp);
             TextView name = new TextView(ctx);
             name.setText(t.file.getName() + (t.dirty ? " •" : ""));
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             name.setSingleLine(true);
             name.setMaxWidth(dp(170));
             name.setGravity(Gravity.CENTER_VERTICAL);
@@ -12808,7 +12809,7 @@ public class FileManagerModule extends HyVqModule {
             item.addView(name);
             TextView close = new TextView(ctx);
             close.setText("×");
-            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            close.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
             close.setTextColor(active ? 0xFFD7D7D7 : 0xFF8B8B8B);
             close.setGravity(Gravity.CENTER);
             close.setPadding(dp(10), 0, dp(10), 0);
@@ -13150,7 +13151,7 @@ public class FileManagerModule extends HyVqModule {
         final int[] pal = editorPalette();
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(pal[2]);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -13334,12 +13335,12 @@ public class FileManagerModule extends HyVqModule {
         box.addView(repEt);
         final androidx.appcompat.widget.SwitchCompat regexSw = new androidx.appcompat.widget.SwitchCompat(ctx);
         regexSw.setText("正则表达式");
-        regexSw.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        regexSw.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         box.addView(regexSw);
         final androidx.appcompat.widget.SwitchCompat wrapSw = new androidx.appcompat.widget.SwitchCompat(ctx);
         wrapSw.setText("循环查找");
         wrapSw.setChecked(true);
-        wrapSw.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        wrapSw.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         box.addView(wrapSw);
         final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(ctx)
                 .setTitle("查找 / 替换")
@@ -13591,7 +13592,7 @@ public class FileManagerModule extends HyVqModule {
         box.setPadding(p, p, p, 0);
         TextView encTitle = new TextView(ctx);
         encTitle.setText("编码（保存时按此写回）");
-        encTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        encTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         encTitle.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         box.addView(encTitle);
         final android.widget.RadioButton[] enc = new android.widget.RadioButton[2];
@@ -13607,7 +13608,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(encGroup);
         TextView eolTitle = new TextView(ctx);
         eolTitle.setText("行尾符");
-        eolTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        eolTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         eolTitle.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         box.addView(eolTitle);
         final android.widget.RadioButton[] eol = new android.widget.RadioButton[2];
@@ -13648,7 +13649,7 @@ public class FileManagerModule extends HyVqModule {
         box.setPadding(p, p, p, 0);
         final TextView sizeTv = new TextView(ctx);
         sizeTv.setText("字号：" + (int) editorFontSizePref() + " sp");
-        sizeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sizeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         box.addView(sizeTv);
         final SeekBar sizeSb = new SeekBar(ctx);
         sizeSb.setMax(14);
@@ -13667,7 +13668,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(monoSw);
         final TextView tabTv = new TextView(ctx);
         tabTv.setText("Tab 宽度：" + editorTabWidthPref() + " 空格");
-        tabTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tabTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         box.addView(tabTv);
         final SeekBar tabSb = new SeekBar(ctx);
         tabSb.setMax(6);
@@ -13682,7 +13683,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(tabSb);
         TextView themeTitle = new TextView(ctx);
         themeTitle.setText("编辑器主题");
-        themeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        themeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         box.addView(themeTitle);
         final android.widget.RadioButton[] theme = new android.widget.RadioButton[3];
         theme[0] = new android.widget.RadioButton(ctx);
@@ -13790,7 +13791,7 @@ public class FileManagerModule extends HyVqModule {
         top.setBackgroundColor(pal[0]);
         TextView title = new TextView(ctx);
         title.setText("预览 · " + currentEditTab.file.getName());
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setPadding(dp(12), dp(8), 0, dp(8));
         title.setTextColor(pal[1]);
@@ -13838,7 +13839,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView hint = new TextView(ctx);
         hint.setText("输入目标路径（支持绝对路径，或相对当前文件所在目录）");
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         hint.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         hint.setPadding(dp(4), 0, dp(4), dp(8));
@@ -13850,7 +13851,7 @@ public class FileManagerModule extends HyVqModule {
                 ? cur.getParent()
                 : android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
         et.setText(dir + "/" + (cur != null ? cur.getName() : "untitled.txt"));
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         et.setSingleLine(true);
         box.addView(et);
 
@@ -14049,7 +14050,7 @@ public class FileManagerModule extends HyVqModule {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(14), dp(10), dp(4), dp(10));
         editorDrawerPath = new TextView(ctx);
-        editorDrawerPath.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        editorDrawerPath.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         editorDrawerPath.setTextColor(pal[2]);
         editorDrawerPath.setSingleLine(true);
         editorDrawerPath.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -14057,7 +14058,7 @@ public class FileManagerModule extends HyVqModule {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView closeX = new TextView(ctx);
         closeX.setText("×");
-        closeX.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        closeX.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_HEADLINE);
         closeX.setTextColor(pal[1]);
         closeX.setPadding(dp(12), 0, dp(12), 0);
         closeX.setOnClickListener(v -> closeEditorDrawer());
@@ -14208,7 +14209,7 @@ public class FileManagerModule extends HyVqModule {
         row.addView(icon, new LinearLayout.LayoutParams(s, s));
         TextView tv = new TextView(ctx);
         tv.setText(title);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         tv.setTextColor(pal[1]);
         tv.setSingleLine(true);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -14218,7 +14219,7 @@ public class FileManagerModule extends HyVqModule {
         if (sub != null && !sub.isEmpty()) {
             TextView subTv = new TextView(ctx);
             subTv.setText(sub);
-            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             subTv.setTextColor(pal[2]);
             row.addView(subTv);
         }
@@ -14240,7 +14241,7 @@ public class FileManagerModule extends HyVqModule {
         row.addView(icon, new LinearLayout.LayoutParams(s, s));
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(pal[1]);
         LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tvLp.setMarginStart(dp(10));
@@ -14458,12 +14459,12 @@ public class FileManagerModule extends HyVqModule {
         titleCol.setPadding(dp(12), 0, 0, 0);
         TextView tvName = new TextView(ctx);
         tvName.setText(info.label == null ? "" : info.label);
-        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_TITLE);
         tvName.setTypeface(null, android.graphics.Typeface.BOLD);
         tvName.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         TextView tvVer = new TextView(ctx);
         tvVer.setText(info.verName == null ? "" : info.verName);
-        tvVer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvVer.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvVer.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         titleCol.addView(tvName);
         titleCol.addView(tvVer);
@@ -14492,12 +14493,12 @@ public class FileManagerModule extends HyVqModule {
         btns.setGravity(android.view.Gravity.CENTER_VERTICAL);
         TextView btnView = new TextView(ctx);
         btnView.setText("查看");
-        btnView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnView.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btnView.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
         btnView.setPadding(p4, dp(12), p4, dp(12));
         TextView btnInstall = new TextView(ctx);
         btnInstall.setText("安装");
-        btnInstall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnInstall.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btnInstall.setTypeface(null, android.graphics.Typeface.BOLD);
         btnInstall.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
         btnInstall.setPadding(dp(16), dp(12), p4, dp(12));
@@ -14526,13 +14527,13 @@ public class FileManagerModule extends HyVqModule {
         row.setPadding(dp(4), dp(5), dp(4), dp(5));
         TextView l = new TextView(ctx);
         l.setText(label);
-        l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        l.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         l.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(78),
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         TextView v = new TextView(ctx);
         v.setText(value);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         v.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         v.setTextIsSelectable(true);
         row.addView(l, llp);
@@ -14579,14 +14580,14 @@ public class FileManagerModule extends HyVqModule {
         titleCol.setPadding(dp(12), 0, 0, 0);
         TextView tvName = new TextView(ctx);
         tvName.setText(fileName);
-        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         tvName.setTypeface(null, android.graphics.Typeface.BOLD);
         tvName.setMaxLines(2);
         tvName.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         tvName.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         TextView tvType = new TextView(ctx);
         tvType.setText(info == null ? "未知类型" : info.label);
-        tvType.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvType.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvType.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant));
         titleCol.addView(tvName);
         titleCol.addView(tvType);
@@ -14605,7 +14606,7 @@ public class FileManagerModule extends HyVqModule {
         btns.setGravity(android.view.Gravity.END);
         TextView btnClose = new TextView(ctx);
         btnClose.setText("关闭");
-        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btnClose.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
         btnClose.setPadding(p4, dp(12), dp(8), dp(12));
         btns.addView(btnClose);
@@ -14794,7 +14795,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvName = new TextView(ctx);
         tvName.setText(name);
-        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvName.setMaxLines(2);
         tvName.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         tvName.setTextColor(UiKit.color(ctx,
@@ -14804,7 +14805,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(tvName);
 
         final TextView tvPage = new TextView(ctx);
-        tvPage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvPage.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvPage.setTypeface(null, android.graphics.Typeface.BOLD);
         tvPage.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorPrimary));
@@ -14823,14 +14824,14 @@ public class FileManagerModule extends HyVqModule {
         btns.setOrientation(LinearLayout.HORIZONTAL);
         btns.setGravity(android.view.Gravity.CENTER_VERTICAL);
         TextView btnSwitch = new TextView(ctx);
-        btnSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btnSwitch.setTypeface(null, android.graphics.Typeface.BOLD);
         btnSwitch.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorPrimary));
         btnSwitch.setPadding(p4, dp(10), p4, dp(10));
         TextView btnCancel = new TextView(ctx);
         btnCancel.setText("取消");
-        btnCancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnCancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btnCancel.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         btnCancel.setPadding(dp(12), dp(10), p4, dp(10));
@@ -15103,7 +15104,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvWhat = new TextView(ctx);
         tvWhat.setText("方式：" + modeName + "\n文件：" + fileName);
-        tvWhat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvWhat.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvWhat.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvWhat.setPadding(dp(4), 0, dp(4), dp(6));
@@ -15113,7 +15114,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView tvReason = new TextView(ctx);
         tvReason.setText(reason);
-        tvReason.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvReason.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         // 错误色按明暗动态选：深色用亮红（暗底上 6.75:1），浅色用深红。
         // 旧实现硬编码 0xFFFF6B6B，在浅色玻璃弹窗上只有 2.78:1（标准 4.5:1），
         // 失败原因看不清——而这恰恰是用户最需要读的文字。
@@ -15335,7 +15336,7 @@ public class FileManagerModule extends HyVqModule {
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(10), dp(10), dp(10), dp(10));
-                row.setBackground(UiKit.rounded(ctx, 14,
+                row.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_MEDIUM,
                         UiKit.color(ctx,
                                 com.google.android.material.R.attr.colorSurfaceContainerLow),
                         UiKit.color(ctx,
@@ -15378,11 +15379,11 @@ public class FileManagerModule extends HyVqModule {
                 }
                 if (label.isEmpty()) label = ri.activityInfo.packageName;
                 t1.setText(label);
-                t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
                 t1.setTextColor(onSurface);
                 TextView t2 = new TextView(ctx);
                 t2.setText(ri.activityInfo.packageName);
-                t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
                 t2.setTextColor(variant);
                 col.addView(t1);
                 col.addView(t2);
@@ -15518,7 +15519,7 @@ public class FileManagerModule extends HyVqModule {
     private TextView hintText(String text, int color) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(color);
         tv.setPadding(dp(4), dp(10), dp(4), dp(10));
         return tv;
@@ -15552,14 +15553,14 @@ public class FileManagerModule extends HyVqModule {
         int p4 = dp(4);
 
         final TextView tvCounter = new TextView(ctx);
-        tvCounter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvCounter.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvCounter.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvCounter.setPadding(p4, 0, p4, dp(4));
         box.addView(tvCounter);
 
         final TextView tvName = new TextView(ctx);
-        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvName.setTypeface(null, android.graphics.Typeface.BOLD);
         tvName.setMaxLines(2);
         tvName.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
@@ -15569,7 +15570,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(tvName);
 
         final TextView tvState = new TextView(ctx);
-        tvState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvState.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvState.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvState.setPadding(p4, 0, p4, dp(10));
@@ -15579,12 +15580,12 @@ public class FileManagerModule extends HyVqModule {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
         final TextView tvPos = new TextView(ctx);
-        tvPos.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvPos.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvPos.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         final SeekBar seek = new SeekBar(ctx);
         final TextView tvDur = new TextView(ctx);
-        tvDur.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvDur.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvDur.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         row.addView(tvPos);
@@ -15656,7 +15657,7 @@ public class FileManagerModule extends HyVqModule {
         foot.setGravity(android.view.Gravity.END);
         TextView btnClose = new TextView(ctx);
         btnClose.setText("关闭");
-        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnClose.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         btnClose.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         btnClose.setPadding(dp(12), dp(8), p4, dp(8));
@@ -15843,7 +15844,7 @@ public class FileManagerModule extends HyVqModule {
             String nm = (slash >= 0 && slash < p.length() - 1) ? p.substring(slash + 1) : p;
             TextView tv = new TextView(ctx);
             tv.setText((i + 1) + ".  " + nm);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             tv.setMaxLines(1);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             tv.setPadding(dp(10), dp(10), dp(10), dp(10));
@@ -16105,7 +16106,7 @@ public class FileManagerModule extends HyVqModule {
                 + "点「去开启」会跳到系统设置，打开开关后返回，"
                 + "会**自动继续下载**，不用再点一次「检查更新」。\n\n"
                 + "这是 Android 8.0 起的强制限制，任何应用安装安装包都要这一步。");
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         tv.setLineSpacing(dp(3), 1f);
@@ -16206,7 +16207,7 @@ public class FileManagerModule extends HyVqModule {
             sb.append("已安装　否（全新安装）");
         }
         TextView tv = new TextView(ctx);
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setLineSpacing(0, 1.4f);
         tv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
@@ -16283,7 +16284,7 @@ public class FileManagerModule extends HyVqModule {
         panel.setOrientation(LinearLayout.VERTICAL);
         int surface = UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh);
         int stroke = UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant);
-        android.graphics.drawable.GradientDrawable gd = UiKit.rounded(ctx, 14,
+        android.graphics.drawable.GradientDrawable gd = UiKit.rounded(ctx, UiKit.RADIUS_MEDIUM,
                 (surface & 0x00FFFFFF) | 0xF2000000, stroke);
         panel.setBackground(gd);
         int p4 = dp(4);
@@ -16487,7 +16488,7 @@ public class FileManagerModule extends HyVqModule {
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(UiKit.sectionHeader(ctx, "任务队列"));
         TextView tv = new TextView(ctx);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorOnSurface));
         tv.setLineSpacing(0, 1.3f);
         tv.setPadding(dp(4), dp(4), dp(4), dp(4));
@@ -16556,7 +16557,7 @@ public class FileManagerModule extends HyVqModule {
         // 本次是否递归子目录：默认取全局设置，勾选只对这一次搜索生效
         final android.widget.CheckBox subdirs = new android.widget.CheckBox(ctx);
         subdirs.setText("扫描子目录（含隐藏目录与 Android）");
-        subdirs.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subdirs.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         subdirs.setChecked(fmPrefs().getBoolean(PREF_SEARCH_SUBDIRS, true));
         subdirs.setPadding(0, dp(6), 0, dp(2));
         box.addView(subdirs);
@@ -16647,7 +16648,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView stats = new TextView(ctx);
         stats.setText("已扫描 0 个文件 · 找到 0 项");
-        stats.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        stats.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         stats.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         stats.setPadding(0, dp(8), 0, dp(2));
@@ -16655,7 +16656,7 @@ public class FileManagerModule extends HyVqModule {
 
         final TextView dirTv = new TextView(ctx);
         dirTv.setText("准备中…");
-        dirTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        dirTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         dirTv.setSingleLine(true);
         dirTv.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         dirTv.setTextColor(UiKit.color(ctx,
@@ -16921,14 +16922,14 @@ public class FileManagerModule extends HyVqModule {
         final EditText etName = new EditText(ctx);
         etName.setText(defaultName);
         etName.setSingleLine(true);
-        etName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        etName.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         box.addView(etName);
 
         // ── 格式（点击展开列表）──
         box.addView(labelText("格式"));
         final int[] fmtIdx = {0};
         final TextView tvFormat = new TextView(ctx);
-        tvFormat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tvFormat.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tvFormat.setPadding(dp(12), dp(10), dp(12), dp(10));
         tvFormat.setBackgroundResource(R.drawable.bg_ripple_round);
         tvFormat.setClickable(true);
@@ -16941,7 +16942,7 @@ public class FileManagerModule extends HyVqModule {
         final PopupWindow fmtPopup = trackPopup(new PopupWindow(ctx));
         final ScrollView fmtScroll = new ScrollView(ctx);
         fmtScroll.setVerticalScrollBarEnabled(true);
-        fmtScroll.setBackground(UiKit.rounded(ctx, dp(10),
+        fmtScroll.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_SMALL,
                 UiKit.color(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh),
                 UiKit.color(ctx, com.google.android.material.R.attr.colorOutlineVariant)));
         final LinearLayout fmtList = new LinearLayout(ctx);
@@ -16963,7 +16964,7 @@ public class FileManagerModule extends HyVqModule {
         sbLevel.setProgress(2);   // 默认「标准」
         box.addView(sbLevel);
         final TextView tvLevelHint = new TextView(ctx);
-        tvLevelHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvLevelHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         tvLevelHint.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         tvLevelHint.setAlpha(0.75f);
@@ -16989,7 +16990,7 @@ public class FileManagerModule extends HyVqModule {
         final EditText etPwd = new EditText(ctx);
         etPwd.setHint("留空则不加密");
         etPwd.setSingleLine(true);
-        etPwd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        etPwd.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         etPwd.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         box.addView(tvPwdLabel);
@@ -17027,7 +17028,7 @@ public class FileManagerModule extends HyVqModule {
                     StringBuilder rowText = new StringBuilder(COMPRESS_FORMATS[i][1]);
                     if ("1".equals(COMPRESS_FORMATS[i][2])) rowText.append("   · 支持密码");
                     row.setText(rowText);
-                    row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    row.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
                     row.setPadding(dp(14), dp(11), dp(14), dp(11));
                     row.setBackgroundResource(R.drawable.bg_ripple_round);
                     row.setClickable(true);
@@ -17120,7 +17121,7 @@ public class FileManagerModule extends HyVqModule {
     private TextView labelText(String text) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
         tv.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
@@ -17132,7 +17133,7 @@ public class FileManagerModule extends HyVqModule {
     private android.widget.CheckBox optionCheck(String text, boolean checked) {
         android.widget.CheckBox cb = new android.widget.CheckBox(ctx);
         cb.setText(text);
-        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         cb.setChecked(checked);
         cb.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
@@ -17590,7 +17591,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(UiKit.sectionHeader(ctx, "压缩包已加密"));
         TextView hint = new TextView(ctx);
         hint.setText("输入解压凭据（留空则按未加密处理）");
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         hint.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         hint.setPadding(dp(4), 0, dp(4), dp(8));
@@ -18024,7 +18025,7 @@ public class FileManagerModule extends HyVqModule {
         box.addView(UiKit.sectionHeader(ctx, "🔐 加密压缩包"));
         TextView desc = new TextView(ctx);
         desc.setText("条目：" + displayName + "\n该条目已加密，输入密码后解出");
-        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         desc.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
         desc.setPadding(dp(4), dp(4), dp(4), dp(8));
@@ -18700,7 +18701,7 @@ public class FileManagerModule extends HyVqModule {
         box.setPadding(dp(24), dp(24), dp(24), dp(24));
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         box.addView(tv);
         return box;
     }
@@ -18755,7 +18756,7 @@ public class FileManagerModule extends HyVqModule {
 
         TextView meta = new TextView(ctx);
         meta.setText(path + "\n合计 " + FileOps.formatSize(totalSize) + " · " + items.size() + " 项");
-        meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         meta.setTextColor(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         meta.setPadding(dp(4), 0, dp(4), dp(8));
@@ -18790,7 +18791,7 @@ public class FileManagerModule extends HyVqModule {
 
             TextView name = new TextView(ctx);
             name.setText(item[0]);
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             name.setMaxLines(1);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             name.setPadding(dp(8), 0, 0, 0);
@@ -18800,7 +18801,7 @@ public class FileManagerModule extends HyVqModule {
 
             TextView size = new TextView(ctx);
             size.setText(item[1]);
-            size.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            size.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             size.setTextColor(UiKit.color(ctx,
                     com.google.android.material.R.attr.colorPrimary));
             size.setPadding(dp(4), 0, 0, 0);
@@ -18808,7 +18809,7 @@ public class FileManagerModule extends HyVqModule {
 
             TextView count = new TextView(ctx);
             count.setText(item[2] + " 个");
-            count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            count.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             count.setTextColor(UiKit.color(ctx,
                     com.google.android.material.R.attr.colorOnSurfaceVariant));
             count.setPadding(dp(8), 0, 0, 0);
@@ -18866,14 +18867,14 @@ public class FileManagerModule extends HyVqModule {
 
             TextView name = new TextView(ctx);
             name.setText(f.getName());
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
             name.setMaxLines(1);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
             textCol.addView(name);
 
             TextView pathView = new TextView(ctx);
             pathView.setText(path);
-            pathView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            pathView.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
             pathView.setMaxLines(1);
             pathView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             pathView.setTextColor(UiKit.color(ctx,
@@ -19087,7 +19088,7 @@ public class FileManagerModule extends HyVqModule {
     private TextView textButton(String text, View.OnClickListener onClick) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
         tv.setTextColor(UiKit.color(ctx, com.google.android.material.R.attr.colorPrimary));
         tv.setGravity(Gravity.CENTER);

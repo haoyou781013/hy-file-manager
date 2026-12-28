@@ -663,7 +663,7 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         textCol.addView(nameRow);
 
         TextView name = new TextView(context);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         name.setTextColor(UiKit.color(context, com.google.android.material.R.attr.colorOnSurface));
         name.setTypeface(null, Typeface.BOLD);
         name.setSingleLine(true);
@@ -673,9 +673,9 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
 
         TextView badge = new TextView(context);
         badge.setText("虚");
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         badge.setTextColor(UiKit.color(context, com.google.android.material.R.attr.colorOnSecondaryContainer));
-        badge.setBackground(UiKit.rounded(context, dp(6),
+        badge.setBackground(UiKit.rounded(context, UiKit.RADIUS_XS,
                 UiKit.color(context, com.google.android.material.R.attr.colorSecondaryContainer), 0));
         int bp = dp(4);
         badge.setPadding(bp, dp(1), bp, dp(1));
@@ -685,7 +685,7 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         nameRow.addView(badge, badgeLp);
 
         TextView sub = new TextView(context);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         sub.setTextColor(UiKit.color(context, com.google.android.material.R.attr.colorOnSurfaceVariant));
         sub.setSingleLine(true);
         sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);

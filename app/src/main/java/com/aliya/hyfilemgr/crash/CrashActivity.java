@@ -18,6 +18,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.aliya.hyfilemgr.ui.UiKit;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
@@ -81,14 +83,14 @@ public class CrashActivity extends Activity {
         // 标题
         TextView title = new TextView(this);
         title.setText("应用崩溃了");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_HEADLINE);
         title.setTypeface(null, Typeface.BOLD);
         title.setTextColor(0xFFFF6B6B);
         root.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText("以下信息可帮助定位问题。日志已自动保存在应用缓存目录。");
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         sub.setTextColor(0xFF8A94A6);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -103,7 +105,7 @@ public class CrashActivity extends Activity {
         scroll.setPadding(sp, sp, sp, sp);
         TextView body = new TextView(this);
         body.setText(report);
-        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_MICRO);
         body.setTextColor(0xFFD5DBE5);
         body.setTypeface(Typeface.MONOSPACE);
         body.setTextIsSelectable(true);
@@ -156,7 +158,7 @@ public class CrashActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("反馈此崩溃");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY_LARGE);
         title.setTypeface(null, Typeface.BOLD);
         title.setTextColor(0xFFE8ECF3);
         title.setPadding(dp(4), 0, dp(4), dp(6));
@@ -166,7 +168,7 @@ public class CrashActivity extends Activity {
         tip.setText("将把崩溃堆栈、设备与系统信息提交到开发者的 GitHub Issues，无需注册账号。\n\n"
                 + "请注意：崩溃堆栈可能包含你当时打开的文件路径。若介意，请先点「复制」自行去除后再反馈。"
                 + "\n\n（可选）补充说明发生了什么：");
-        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tip.setTextColor(0xFFC8D0DC);
         tip.setLineSpacing(dp(2), 1f);
         tip.setPadding(dp(4), 0, dp(4), dp(8));
@@ -174,7 +176,7 @@ public class CrashActivity extends Activity {
 
         final android.widget.EditText input = new android.widget.EditText(this);
         input.setHint("例如：打开某个文件夹时闪退");
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         input.setTextColor(0xFFE8ECF3);
         input.setHintTextColor(0xFF7A8496);
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
@@ -251,7 +253,7 @@ public class CrashActivity extends Activity {
     private TextView makeBtn(String text, int bgColor, View.OnClickListener onClick) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
         tv.setTextColor(0xFFFFFFFF);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setGravity(Gravity.CENTER);
