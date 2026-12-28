@@ -362,17 +362,49 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         onBindViewHolder(h, position);
     }
 
-    /** 只重算选中相关的视觉（背景 / 缩放 / 勾选框），不动名称与图标 */
+    /** 只重算选中相关的视觉（背景 / 勾选框），不动名称与图标 */
     private void bindSelection(VH h, int position) {
         FileEntry e = entries.get(position);
+        applySelectionVisual(h, e, position);
+    }
+
+    /**
+     * 选中态视觉：底色、边框、勾选图标一次算完。
+     *
+     * <p>多选模式下每行左侧出现 24dp 勾选器（空心/实心圆）；
+     * 选中态同时用「主题色容器底 + 2dp 主色描边」双重表达，
+     * 避免仅靠底色在不同壁纸下对比不足。</p>
+     */
+    private void applySelectionVisual(VH h, FileEntry e, int position) {
         boolean checked = selected != null && selected.contains(e);
+        boolean showCheck = multiMode && !e.parent;
         int surface = checked
                 ? UiKit.color(context, com.google.android.material.R.attr.colorPrimaryContainer)
                 : UiKit.color(context, com.google.android.material.R.attr.colorSurfaceContainerLow);
         h.itemView.setBackground(makeBg(surface, checked, position));
-        h.itemView.setScaleX(checked ? 0.985f : 1f);
-        h.itemView.setScaleY(checked ? 0.985f : 1f);
-        if (h.check != null) h.check.setChecked(checked);
+        int checkSize = dp(22);
+        if (h.check != null) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) h.check.getLayoutParams();
+            int wantW = showCheck ? checkSize : 0;
+            int wantH = showCheck ? checkSize : 0;
+            if (lp.width != wantW || lp.height != wantH) {
+                lp.width = wantW;
+                lp.height = wantH;
+                lp.setMarginEnd(showCheck ? dp(8) : 0);
+                h.check.setLayoutParams(lp);
+            }
+            if (showCheck) {
+                h.check.setVisibility(View.VISIBLE);
+                h.check.setImageResource(checked
+                        ? R.drawable.ic_check_circle_filled
+                        : R.drawable.ic_check_circle_outline);
+                h.check.setColorFilter(UiKit.color(context, checked
+                        ? com.google.android.material.R.attr.colorPrimary
+                        : com.google.android.material.R.attr.colorOutline));
+            } else {
+                h.check.setVisibility(View.GONE);
+            }
+        }
     }
 
     @Override
@@ -388,14 +420,7 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         boolean highlighted = highlightPath != null && highlightPath.equals(e.path);
         h.name.setTextColor(highlighted ? NAME_COLOR_HIGHLIGHT : nameColorNormal);
         h.sub.setText(buildSub(e));
-        boolean checked = selected != null && selected.contains(e);
-        int surface = checked
-                ? UiKit.color(context, com.google.android.material.R.attr.colorPrimaryContainer)
-                : UiKit.color(context, com.google.android.material.R.attr.colorSurfaceContainerLow);
-        h.itemView.setBackground(makeBg(surface, checked, position));
-        // 选中态轻微内缩 + 放大反馈，配合蓝色边框形成「被拿起」的观感
-        h.itemView.setScaleX(checked ? 0.985f : 1f);
-        h.itemView.setScaleY(checked ? 0.985f : 1f);
+        applySelectionVisual(h, e, position);
         // 缩略图优先（图片/视频首帧/APK 图标）；无缩略图或开关关闭 → 回退类型图标
         //
         // ⚠ zip 内部条目（zip://…）在模型上标记为 virtual，但它们是**真实存在的
@@ -481,7 +506,7 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         h.badge.setVisibility(e.virtual ? View.VISIBLE : View.GONE);
         h.itemView.setOnClickListener(v -> {
             if (multiMode) {
-                toggle(e, h.check, h.getAbsoluteAdapterPosition());
+                toggle(e, h, h.getAbsoluteAdapterPosition());
             } else if (listener != null) {
                 listener.onClick(e);
             }
@@ -491,11 +516,11 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
             if (e.parent) return true;
             if (listener != null) {
                 if (!multiMode) listener.onLongClick(e, v);
-                else toggle(e, h.check, h.getAbsoluteAdapterPosition());
+                else toggle(e, h, h.getAbsoluteAdapterPosition());
             }
             return true;
         });
-        h.check.setOnClickListener(v -> toggle(e, h.check, h.getAbsoluteAdapterPosition()));
+        h.check.setOnClickListener(v -> toggle(e, h, h.getAbsoluteAdapterPosition()));
     }
 
     /**
@@ -593,16 +618,17 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         return entries == null ? 0 : entries.size();
     }
 
-    private void toggle(FileEntry e, CheckBox check, int pos) {
+    private void toggle(FileEntry e, VH h, int pos) {
         if (selected == null) return;
         // ".."强制条目不参与多选
         if (e.parent) return;
         if (selected.contains(e)) selected.remove(e);
         else selected.add(e);
-        check.setChecked(selected.contains(e));
         if (listener != null) listener.onSelectionChanged();
-        // 只重绘这一行；整表重绑会在拖动框选时拖慢每一帧
-        notifyItemChanged(pos);
+        // 只重绘这一行；整表重绑会在拖动框选时拖慢每一帧。
+        // 用 payload 通知，onBindViewHolder 走 bindSelection（只算选中态，
+        // 不重做名称/图标/缩略图），勾选时不会被重新请求缩略图。
+        notifyItemChanged(pos, PAYLOAD_SELECTION);
     }
 
     /** 构建行视图：勾选框 + 图标 + 名称/角标/副文本 */
@@ -622,11 +648,18 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         row.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 多选不再显示勾选框：选中态完全由「蓝底 + 蓝边框」表达。
-        // 仍保留一个不可见占位以满足 ViewHolder 字段，宽度 0 不占空间。
-        CheckBox check = new CheckBox(context);
+        // 多选勾选器：Material 3 选择态风格（空心圆 / 实心圆+对勾）。
+        // 仅多选模式可见；平时 GONE 且不占空间（宽度 0），避免列表变拥挤。
+        //
+        // 为什么用 ImageView 而不是 CheckBox：CheckBox 的勾选态受平台主题影响，
+        // 在 ColorOS / MIUI 上颜色不跟随 M3 调色板（项目无 AppCompat 主题包裹），
+        // 而且 48dp 默认尺寸会撑高行。自绘图标能精确控制颜色与尺寸。
+        ImageView check = new ImageView(context);
         check.setVisibility(View.GONE);
+        check.setContentDescription("选择");
+        check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(0, 0);
+        checkLp.gravity = Gravity.CENTER_VERTICAL;
         row.addView(check, checkLp);
 
         // 图标区：FrameLayout 容纳「类型图标 + 右下角应用图标角标」。
@@ -758,12 +791,12 @@ public class FileListAdapter extends RecyclerView.Adapter<FileListAdapter.VH> {
         final ImageView icon;
         /** 右下角应用图标角标（仅包名文件夹显示） */
         final ImageView appBadge;
-        final CheckBox check;
+        final ImageView check;
 
         VH(View v) {
             super(v);
             Object[] tags = (Object[]) v.getTag();
-            check = (CheckBox) tags[0];
+            check = (ImageView) tags[0];
             icon = (ImageView) tags[1];
             name = (TextView) tags[2];
             sub = (TextView) tags[3];

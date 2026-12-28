@@ -1348,7 +1348,9 @@ public class FileManagerModule extends HyVqModule {
 
         // 左上角：文件模式显示汉堡（打开侧边栏），终端/设置模式显示返回（回文件列表）
         topBarLeftIcon = toolIcon(R.drawable.ic_menu, v -> {
-            if (contentMode == ContentMode.FILES) {
+            if (multiMode) {
+                exitMultiMode();                  // 多选态：✕ = 退出多选
+            } else if (contentMode == ContentMode.FILES) {
                 showNavSidebar();                 // 文件页：开侧边栏
             } else if (currentSettingsPage.isEmpty()) {
                 showNavSidebar();                 // 设置主页：也是开侧边栏
@@ -2280,44 +2282,32 @@ public class FileManagerModule extends HyVqModule {
      */
     private View buildOpBar() {
         opBar = new LinearLayout(ctx);
-        opBar.setOrientation(LinearLayout.VERTICAL);
+        opBar.setOrientation(LinearLayout.HORIZONTAL);
+        opBar.setGravity(Gravity.CENTER);
         int surface = UiKit.color(ctx,
                 com.google.android.material.R.attr.colorSurfaceContainerHigh);
         int stroke = UiKit.color(ctx,
                 com.google.android.material.R.attr.colorPrimary);
         opBar.setBackground(UiKit.rounded(ctx, UiKit.RADIUS_LARGE, surface, stroke));
-        int pad = dp(10);
-        opBar.setPadding(pad, dp(8), pad, dp(8));
+        int pad = dp(6);
+        opBar.setPadding(pad, dp(4), pad, dp(4));
+        opBar.setMinimumHeight(dp(BOTTOM_NAV_HEIGHT));
         // LayoutParams 由外层 FrameLayout 指定（底部对齐叠加）
         opBar.setVisibility(View.GONE);
         // 不用 elevation：elevation 会让 opBar 提升为独立渲染层，
         // 动画期间与下方列表层的合成顺序变化会造成闪烁。
         // 改用不透明底色 + 描边保证可辨识度。
 
-        // ── 第一行：已选计数 ──
+        // 计数已上移到顶栏（Material 3 上下文操作栏），底部只留动作。
+        // 这使多选栏与底部导航同高（48dp），进出场无高度跳动，
+        // 列表底部也少被盖住 40+dp。opCount 仍保留（供 updateOpBar 赋值）。
         opCount = new TextView(ctx);
-        opCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
-        opCount.setTypeface(null, android.graphics.Typeface.BOLD);
-        opCount.setTextColor(UiKit.color(ctx,
-                com.google.android.material.R.attr.colorPrimary));
-        opCount.setText("已选 0 项");
-        opBar.addView(opCount);
 
-        // ── 第二行：动作网格 ──
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(6);
-        opBar.addView(row, rowLp);
-
-        row.addView(opAction(R.drawable.ic_checklist, "全选", v -> selectAll()));
-        row.addView(opAction(R.drawable.ic_copy, "复制", v -> clipboardCopy(false)));
-        row.addView(opAction(R.drawable.ic_cut, "剪切", v -> clipboardCopy(true)));
-        row.addView(opAction(R.drawable.ic_trash, "删除", v -> deleteSelected()));
-        row.addView(opAction(R.drawable.ic_more_vert, "更多", v -> showMoreMenu(opBar)));
-        row.addView(opAction(R.drawable.ic_close, "关闭", v -> exitMultiMode()));
+        opBar.addView(opAction(R.drawable.ic_checklist, "全选", v -> selectAll()));
+        opBar.addView(opAction(R.drawable.ic_copy, "复制", v -> clipboardCopy(false)));
+        opBar.addView(opAction(R.drawable.ic_cut, "剪切", v -> clipboardCopy(true)));
+        opBar.addView(opAction(R.drawable.ic_trash, "删除", v -> deleteSelected()));
+        opBar.addView(opAction(R.drawable.ic_more_vert, "更多", v -> showMoreMenu(opBar)));
 
         return opBar;
     }
@@ -2329,10 +2319,12 @@ public class FileManagerModule extends HyVqModule {
         LinearLayout cell = new LinearLayout(ctx);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER);
-        cell.setPadding(dp(2), dp(6), dp(2), dp(4));
+        cell.setPadding(dp(2), dp(4), dp(2), dp(2));
+        cell.setMinimumHeight(dp(40));
         cell.setBackgroundResource(R.drawable.bg_ripple_round);
         cell.setClickable(true);
         cell.setFocusable(true);
+        cell.setContentDescription(label);
         cell.setOnClickListener(v -> {
             v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(70)
                     .withEndAction(() -> v.animate().scaleX(1f).scaleY(1f)
@@ -2347,7 +2339,7 @@ public class FileManagerModule extends HyVqModule {
         ic.setImageResource(iconRes);
         ic.setColorFilter(UiKit.color(ctx,
                 com.google.android.material.R.attr.colorOnSurface));
-        cell.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        cell.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
 
         TextView tv = new TextView(ctx);
         tv.setText(label);
@@ -2358,7 +2350,7 @@ public class FileManagerModule extends HyVqModule {
         tv.setSingleLine(true);
         LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tvLp.topMargin = dp(4);
+        tvLp.topMargin = dp(2);
         cell.addView(tv, tvLp);
 
         cell.setLayoutParams(new LinearLayout.LayoutParams(0,
@@ -3727,15 +3719,16 @@ public class FileManagerModule extends HyVqModule {
             if (opBar != null) opBar.setVisibility(View.GONE);
             return;
         }
-        if (opCount != null) {
-            int n = active == null || active.selected == null ? 0 : active.selected.size();
-            opCount.setText("已选 " + n + " 项");
-        }
+        int n = active == null || active.selected == null ? 0 : active.selected.size();
+        // 计数只在顶栏（Material 3 上下文操作栏）：底部栏只放动作。
+        // 旧实现底部另有一行「已选 N 项」，栏高 ~100dp，把列表底部盖住一大块。
+        if (opCount != null) opCount.setText(n + " 项");
+        if (selectionTopTitle != null) selectionTopTitle.setText(
+                n <= 0 ? "选择文件" : "已选 " + n + " 项");
 
         if (opBar == null) return;
         opBar.setVisibility(multiMode ? View.VISIBLE : View.GONE);
-        // 两栏高度差很大（opBar 约 100dp、bottomNav 56dp），
-        // 切换后要按新可见栏的实际高度重算列表底部预留，
+        // 切换后按新可见栏的实际高度重算列表底部预留，
         // 否则多选时最后几行被 opBar 盖住。post 一帧等布局完成。
         if (opBar != null) opBar.post(this::updateListBottomReserve);
         if (bottomNav != null) bottomNav.post(this::updateListBottomReserve);
@@ -3941,6 +3934,7 @@ public class FileManagerModule extends HyVqModule {
         boolean wasMulti = multiMode;
         multiMode = true;
         for (Pane p : panes) p.adapter.setMultiMode(true);
+        enterSelectionTopBar();
         updateOpBar();
         // ⚠️ bottomNav 必须**立即**隐藏（同一帧），不能做淡出动画：
         // bottomNav 是 body(LinearLayout) 的子 View，只要它还在（哪怕正在淡出），
@@ -4031,6 +4025,7 @@ public class FileManagerModule extends HyVqModule {
             for (Pane px : panes) {
                 if (px != null && px.adapter != null) px.adapter.setMultiMode(false);
             }
+            leaveSelectionTopBar();
             return;
         }
         final boolean animating = opBar != null && opBar.getVisibility() == View.VISIBLE;
@@ -4048,6 +4043,7 @@ public class FileManagerModule extends HyVqModule {
                         opBar.setTranslationY(0f);
                         opBar.setAlpha(1f);
                         clearSelectionAndRefresh();
+                        leaveSelectionTopBar();
                         // bottomNav 改「瞬间出现」为「淡入 + 上移过渡」，
                         // 与 opBar 退场交叉衔接，避免生硬的跳变
                         showBottomNavAnimated();
@@ -4061,6 +4057,7 @@ public class FileManagerModule extends HyVqModule {
             showBottomNavAnimated();
             if (fabNew != null) fabNew.setVisibility(View.VISIBLE);
             clearSelectionAndRefresh();
+            leaveSelectionTopBar();
         }
     }
 
@@ -4107,7 +4104,7 @@ public class FileManagerModule extends HyVqModule {
             p.selected.clear();
             p.adapter.setMultiMode(false);
         }
-        if (opCount != null) opCount.setText("已选 0 项");
+        if (opCount != null) opCount.setText("0 项");
     }
 
     private void selectAll() {
@@ -8584,6 +8581,65 @@ public class FileManagerModule extends HyVqModule {
         });
     }
 
+    /**
+     * 顶栏切到多选模式：✕ 关闭 + “已选 N 项”。
+     *
+     * <p><b>为什么把计数搬到顶栏</b>：Material 3 的「上下文操作栏（contextual
+     * action bar）」把「选了什么/选了多小」放在顶栏，底部只留动作。
+     * 原来的底部栏自己带一行「已选 N 项」+ 第二行 6 个按钮，高达 100dp，
+     * 既占用大量纵向空间，又让列表滚动时底部被盖住一大块。
+     * 搬上去后底栏只剩一行 56dp（与底部导航同高），进入/退出不再有高度跳动。</p>
+     */
+    private void enterSelectionTopBar() {
+        if (topBarCenterSlot == null) return;
+        if (selectionTopTitle == null) {
+            LinearLayout title = new LinearLayout(ctx);
+            title.setOrientation(LinearLayout.HORIZONTAL);
+            title.setGravity(Gravity.CENTER_VERTICAL);
+            selectionTopTitle = new TextView(ctx);
+            selectionTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, UiKit.TYPE_BODY);
+            selectionTopTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            selectionTopTitle.setTextColor(UiKit.color(ctx,
+                    com.google.android.material.R.attr.colorOnSurface));
+            selectionTopTitle.setSingleLine(true);
+            title.addView(selectionTopTitle, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            selectionTitleView = title;
+            topBarCenterSlot.addView(title, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+        selectionTitleView.setVisibility(View.VISIBLE);
+        if (topBarCrumbView != null) topBarCrumbView.setVisibility(View.GONE);
+        if (topBarSettingsTitleView != null) topBarSettingsTitleView.setVisibility(View.GONE);
+        if (topBarFileActions != null) topBarFileActions.setVisibility(View.GONE);
+        if (topBarLeftIcon != null) {
+            topBarLeftIcon.setImageResource(R.drawable.ic_close);
+            topBarLeftIcon.setContentDescription("退出多选");
+        }
+    }
+
+    /** 退出多选上下文栏，恢复路径栏 / 设置标题 / 右侧动作区 */
+    private void leaveSelectionTopBar() {
+        if (selectionTitleView != null) selectionTitleView.setVisibility(View.GONE);
+        if (contentMode == ContentMode.FILES) {
+            if (topBarCrumbView != null) topBarCrumbView.setVisibility(View.VISIBLE);
+            if (topBarFileActions != null) topBarFileActions.setVisibility(View.VISIBLE);
+            refreshSettingsLeftIcon();
+            if (topBarLeftIcon != null) {
+                topBarLeftIcon.setImageResource(R.drawable.ic_menu);
+                topBarLeftIcon.setContentDescription("打开侧边栏");
+            }
+        } else {
+            if (topBarSettingsTitleView != null) topBarSettingsTitleView.setVisibility(View.VISIBLE);
+            refreshSettingsLeftIcon();
+        }
+    }
+
+    /** 多选上下文标题（顶栏「已选 N 项」） */
+    private android.widget.LinearLayout selectionTitleView;
+    private TextView selectionTopTitle;
+
     /** 顶栏切到设置模式：「设置 | 页名」+ 返回 */
     private void enterSettingsTopBar() {
         if (topBarCenterSlot == null || topBarSettingsTitleView != null) return;
@@ -9142,11 +9198,12 @@ public class FileManagerModule extends HyVqModule {
                             ? R.drawable.ic_menu : R.drawable.ic_back);
         }
 
-        // 顶栏：文件 / 设置 / 相册 三选一
-        if (fileVisible) {
+        // 顶栏：多选上下文栏 / 文件 / 设置 / 相册 四选一
+        if (fileVisible && multiMode) {
+            enterSelectionTopBar();
+        } else if (fileVisible) {
             removeSettingsTopTitle();
-            if (topBarCrumbView != null) topBarCrumbView.setVisibility(View.VISIBLE);
-            if (topBarFileActions != null) topBarFileActions.setVisibility(View.VISIBLE);
+            leaveSelectionTopBar();
         } else if (galleryVisible) {
             enterSettingsTopBar();
             if (settingsTopTitle != null) settingsTopTitle.setText("图片查看器");
@@ -9155,6 +9212,7 @@ public class FileManagerModule extends HyVqModule {
         }
 
         if (prev != target && fileVisible && multiMode) updateOpBar();
+        if (fileVisible && multiMode) updateOpBar();
     }
 
     /** 按「文件页 / 设置主页 / 设置子页」刷新左上角图标。 */
@@ -19306,7 +19364,8 @@ public class FileManagerModule extends HyVqModule {
                 // 栏本体高度 + 底部边距 8dp + 呼吸 8dp
                 reserve = visible.getHeight() + dp(8) + dp(8);
             } else if (visible == opBar) {
-                reserve = dp(110);   // opBar 还没布局：按典型高度估
+                // opBar 现与 bottomNav 同高（单行动作），未布局时保守估 110dp
+                reserve = dp(110);
             }
         } catch (Throwable t) {
             com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("updateListBottomReserve", t);
