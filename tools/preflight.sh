@@ -61,12 +61,26 @@ echo
 echo "═══ 3. 签名 ═══"
 APK=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
 if [ -n "$APK" ]; then
+    # apksigner 是 shell 包装器，内部会 exec java；java 不在 PATH 时
+    # 会误报「apksigner 不存在」，所以这里先把 JAVA_HOME 补进 PATH。
+    if [ -z "$ANDROID_HOME" ]; then
+        for d in /opt/android-sdk "$HOME/Android/Sdk"; do
+            [ -d "$d/build-tools" ] && ANDROID_HOME=$d && break
+        done
+    fi
+    if [ -z "$JAVA_HOME" ]; then
+        for d in /opt/jdk21 /usr/lib/jvm/java-17-openjdk-arm64; do
+            [ -x "$d/bin/java" ] && JAVA_HOME=$d && break
+        done
+    fi
+    [ -n "$JAVA_HOME" ] && PATH="$JAVA_HOME/bin:$PATH" || true
     APKSIGNER="$ANDROID_HOME/build-tools/34.0.4/apksigner"
-    if [ -x "$APKSIGNER" ]; then
+    [ -x "$APKSIGNER" ] || APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+    if [ -x "$APKSIGNER" ] && command -v java >/dev/null 2>&1; then
         V2=$("$APKSIGNER" verify --print-certs -v "$APK" 2>&1 | grep -c 'v2 scheme.*true' || true)
         [ "$V2" -ge 1 ] && ok "v2 签名有效" || warn "未检出 v2 签名"
     else
-        warn "apksigner 不存在，跳过签名校验"
+        warn "apksigner/java 不存在，跳过签名校验"
     fi
     ok "release APK 存在：$(ls -lh "$APK" | awk '{print $5}')"
 else
