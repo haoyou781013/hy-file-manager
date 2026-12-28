@@ -1,3 +1,54 @@
+## 1.0.11 — 2026-12-28（vc17）
+
+> **更新包三件事**（ABI 分包 / sha256 校验 / Range 断点续传）+
+> 修复底部导航栏遮挡（issue #7），并把构建工具链统一到 AGP 9.3.1 + Gradle 9.5.0。
+
+### 修复：底部导航栏遮挡设置页底部（issue #7）
+- **现象**：开启底部导航栏（三键或手势条）时，设置页最后几项与底部导航栏被系统导航栏盖住。
+- **原因**：`MainActivity` 调了 `setDecorFitsSystemWindows(false)`（edge-to-edge），系统不再替内容避让系统栏；
+  而 `FileManagerModule` 只给 `body` 顶部加过状态栏高度，底部/左右完全没处理。
+- **改法**：
+  - `createMainView` 给 `body` 挂 `ViewCompat.setOnApplyWindowInsetsListener`，用
+    `WindowInsetsCompat.Type.systemBars()` 四边设置内边距（基础值不变：8/4/8/4 dp）；
+    attach 后另用 `getRootWindowInsets` 兜底算一次。原 `applyStatusBarInset()` 删除，
+    换成 `applySystemBarInsets()` / `applySystemBarInsetsFromWindow()`。
+  - 侧边栏：`navOverlay` 只留顶部让位，`navPanel` 内边距加底部/左右 inset。
+  - 新增纯函数 `ui/InsetPad`（基础内边距 + inset、负值截 0、幂等比较）+ `InsetPadTest`（6 例）。
+- **验证**：单测 207 → 213；导航栏 inset 变化（切三键/手势、横屏）自动重算，无需重启。
+
+### 新增：按 ABI 分包（更新包瘦身）
+- `app/build.gradle.kts` 加 `splits { abi { isEnable = true; reset();
+  include("armeabi-v7a", "arm64-v8a", "x86", "x86_64"); isUniversalApk = true } }`。
+- 产出 5 包：universal 7,070,123 B / arm64-v8a 5,110,948 B / armeabi-v7a 4,967,335 B /
+  x86 5,151,577 B / x86_64 5,217,679 B。arm64 版比全量包少 **1.96 MB（≈ 28%）**。
+- 保留 universal 两重理由：不在列表里的 ABI 仍可装；`apkUrl` 仍指全量包，
+  旧客户端（不认 `apks` 字段）不受影响。
+
+### 新增：下载后 SHA-256 校验 + Range 断点续传
+- 新增 `update/UpdateDownload`（纯函数）：`plan(already, httpCode, contentRange)` 定续传/覆盖，
+  `parseContentRange()`、`alreadyComplete()`、`sha256Hex()` / `sha256Matches()`，
+  `partName()`=`update_<ver>.apk.part` / `finalName()`=`.apk`。
+- `downloadOne` 重写：下到 `.apk.part`；已有 part 带 `Range: bytes=<已下>-`；
+  仅 206 且 Content-Range 起点一致时追加（200/416/起点不符一律从头写，不拼坏文件）；
+  总大小优先用清单 `size`；下完比对大小 + `sha256`，不符删 part 换源；
+  失败**不删** part（下次续传），只删正式名。
+- `UpdateFeed`：`UpdateInfo` 新增 `sha256` / `size` / `apks`（abi → `ApkEntry{url,sha256,size}`）
+  / `chosenAbi` / `chosenUrl` / `chosenSha256` / `chosenSize`；新增 `pickAbi(info, abis)`
+  （按 `Build.SUPPORTED_ABIS` 顺序命中，否则 `universal`）、`selectForAbi()`、
+  `releaseAssetName(ver, abi)`；`buildDownloadSources()` 改用 `chosenUrl` + 按 ABI 拼
+  GitHub Release 附件名。
+- `fetchLatestUpdate()` 拉完清单后调 `pickAbi` + `selectForAbi`；下载用 `chosen*`。
+- `clearUpdateApks()` / `updateApkSize()` 过滤条件改为 `startsWith("update_")`，把 `.part` 算进去。
+- 老清单（无 `apks`/`sha256`/`size`）行为不变。
+  **不做增量更新**：调研结论——无 root 拿不到已安装 APK 基准；dex 字节 diff 匹配率 36%，
+  全包估约 2.6 MB（37%）；v2 签名要求逐字节一致。
+
+### 构建/门禁
+- 工具链：AGP 8.9.3 → **9.3.1**，Gradle 8.14 → **9.5.0**（与工作区其余 6 个项目统一）；
+  `gradle.properties` 加 `android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE`。
+- `tools/preflight.sh`：自动定位 `ANDROID_HOME`/`JAVA_HOME`（签名校验不再被误跳过）；
+  签名段改为遍历所有 release APK（以前 `head -1` 只看一个）。
+
 ## 1.0.10 — 2026-12-17（vc16）
 
 > **主题体系重做（Material 3 Expressive）+ Shared Axis Z 过渡**，

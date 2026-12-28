@@ -1,7 +1,39 @@
 {
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-28",
   "repo": "haoyou781013/hy-file-manager",
   "versions": [
+    {
+      "ver": "1.0.11",
+      "versionCode": 17,
+      "publishedAt": "2026-12-28",
+      "apkUrl": "https://gitee.com/haoyou781/hy-file-manager/releases/download/v1.0.11/HYFileManager-1.0.11.apk",
+      "sha256": "29a6427dd03f220d5e7a6c0fffdeb3d995e84d1954ae5ebbd7e5e7500e7d8a64",
+      "size": 7070123,
+      "apks": {
+        "arm64-v8a": {
+          "url": "https://gitee.com/haoyou781/hy-file-manager/releases/download/v1.0.11/HYFileManager-1.0.11-arm64-v8a.apk",
+          "sha256": "ee4b213222b3579087f73e7418e4bcb252c7c66df684744b98fd8176f929e299",
+          "size": 5110948
+        },
+        "armeabi-v7a": {
+          "url": "https://gitee.com/haoyou781/hy-file-manager/releases/download/v1.0.11/HYFileManager-1.0.11-armeabi-v7a.apk",
+          "sha256": "f88010b807ded2758e9b2f97888cc63a361caf1efaeb3433f087733e2ee51f40",
+          "size": 4967335
+        },
+        "x86": {
+          "url": "https://gitee.com/haoyou781/hy-file-manager/releases/download/v1.0.11/HYFileManager-1.0.11-x86.apk",
+          "sha256": "f426c2cfc3fdabdd4a139fff0acade82d0cf87a796caffbb1f6625cd4bd5106b",
+          "size": 5151577
+        },
+        "x86_64": {
+          "url": "https://gitee.com/haoyou781/hy-file-manager/releases/download/v1.0.11/HYFileManager-1.0.11-x86_64.apk",
+          "sha256": "8a50997d626765b158fec6acc04fc08c8140f5111c43e702cf331c79b768de47",
+          "size": 5217679
+        }
+      },
+      "prerelease": false,
+      "body": "## 修复：底部导航栏遮挡设置页底部\n\n系统底部导航栏（三键或手势条）会盖住设置页最后几项，底部导航栏也会被压住。\n原因是界面启用了全屏沉浸模式后，只在顶部给状态栏让了位、底部完全没有处理。\n现在四个方向都按系统栏自动留位，侧边栏面板同步适配；切换三键/手势或横屏时\n自动重算，不用重启。\n\n## 新增：按 CPU 架构分包，安装包小近 28%\n\n安装包里原本带着 4 种 CPU 架构的原生库，而绝大多数手机只需要其中一份。\n现在会按本机架构自动下载对应的包：arm64-v8a 版 5.11 MB，比全量包（7.07 MB）\n少 1.96 MB。老设备或模拟器仍会下到通用包。\n\n## 新增：下载后校验 SHA-256\n\n以前只核对文件长度，现在还会按更新清单里的 SHA-256 校验内容。\n下载损坏或被中途篡改时会自动丢弃并换一个下载源重试。\n\n## 新增：断点续传\n\n下载中断或取消不再从零重下，已下部分会保留，下次接着下。\n服务器不支持断点续传时自动改为整包下载，不会把半截文件当完整包。\n"
+    },
     {
       "ver": "1.0.10",
       "versionCode": 16,
@@ -114,5 +146,5 @@
       "body": "## 0.1.0-dev\n\n项目初始化。\n\n### 范围\n- 本地文件管理\n- 双栏浏览\n- 压缩包内部浏览（zip:// 虚拟路径）\n- 多选批量操作\n\n### 状态\n- 仅骨架，未实测\n- 不联网，不发布到 Play"
     }
   ],
-  "count": 12
+  "count": 16
 }

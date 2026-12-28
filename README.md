@@ -4,7 +4,7 @@ Android 双窗格文件管理器。支持 11 种压缩格式的创建与解压�
 媒体播放器（手势控制 · 弹幕 · HLS / DASH）、相册扫描与图片查看、APK 解析。
 
 - **仓库**：[GitHub](https://github.com/haoyou781013/hy-file-manager) · [Gitee](https://gitee.com/haoyou781/hy-file-manager)
-- **当前版本**：1.0.10（versionCode 16）
+- **当前版本**：1.0.11（versionCode 17）
 - **包名**：`com.aliya.hyfilemgr`
 - **最低系统**：Android 6.0（API 23）
 
@@ -250,6 +250,10 @@ FUSE 的拦截规则按字符串匹配认不出这是 `Android/data`，而 Linux
 2. `cdn.jsdelivr.net`（GitHub 镜像）
 3. `gh-proxy.com`（GitHub 镜像）
 4. `raw.githubusercontent.com`（GitHub 原始地址，兜底）
+
+安装包按 CPU 架构分 4 个（arm64-v8a / armeabi-v7a / x86 / x86_64）另加一个通用包；
+更新时只下本机架构的那份（arm64 约 4.9 MB，通用包约 6.8 MB），下载完会按清单里的
+SHA-256 校验内容，中断后下次从断点续传。
 
 下载新版本 APK 时同样只访问上述域名（GitHub Release 走 1、3、4）。
 这些请求只带 User-Agent（含版本号），不发送设备标识或文件内容。

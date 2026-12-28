@@ -1,6 +1,6 @@
 # HY 文件管理 · 待办
 
-> 更新：2026-12-08 · 项目暂停在 1.0.8（vc14），1.0.9 改动未发布。
+> 更新：2026-12-28 · 当前版本 1.0.11（vc17）。
 > 本文件替代会话内的临时清单；完成一项就删一行，新增项补在最前面。
 
 ## 一、待发布
@@ -10,13 +10,17 @@
       - tag v1.0.9 已推 gitee + GitHub
       - gitee Release + `HYFileManager-1.0.9.apk`（实测 200）
       - GitHub Release + `HYFileManager-1.0.9.apk`（assets 已验证）
+- [x] **1.0.11 已发布（2026-12-28，vc17）**
+      - 版本号 17/1.0.11；versions.json 带 sha256/size/apks（四 ABI）；CHANGELOG/README 已更新；DEVLOG 已清空
+      - tag v1.0.11 已推 gitee + GitHub
+      - 两端 Release 均上传 5 个包（通用 + 4 ABI）
 - [ ] 下一个版本（1.1.0）：见下方功能/审查待办
 
 ## 二、功能与观感
 
 - [x] **issue #7 底部固定导航栏遮挡**（2026-12-28 未发布）——`body` 挂 WindowInsets
       `systemBars()` 监听（上/下/左/右四边），侧边栏面板同步；新增 `ui/InsetPad` + 6 单测。
-      修复已在 DEVLOG 记录，等发版指令
+      修复已包含在 1.0.11 发布
 - [ ] **目录切换过渡**（容器级动画，**不用 ItemAnimator**）
       自定义 ItemAnimator 在「DiffUtil 整表替换」时稳定触发
       `Called attach on a child which is not detached` 崩溃（两次实测），
