@@ -1084,10 +1084,12 @@ public class FileManagerModule extends HyVqModule {
         LinearLayout body = new LinearLayout(ctx);
         body.setOrientation(LinearLayout.VERTICAL);
         // 状态栏透明 + edge-to-edge 后，body 从屏幕最顶端开始布局，
-        // 必须自己让出状态栏高度，否则顶栏会被状态栏盖住。
+        // 必须自己让出系统栏高度（状态栏 / 底部导航栏 / 横屏侧边导航栏），
+        // 否则顶栏会被状态栏盖住、底部设置项会被系统导航栏盖住。
         // ⚠️ inset 只能加在 body 上，绝不能加在 rootContainer 上——
         // 那会把 bgImageView 一起推下去，状态栏区域反而露白。
         final int sbHeight = statusBarHeight();
+        // 底部 / 左右导航栏 inset 由 createMainView 末尾的 WindowInsets 监听补
         body.setPadding(dp(8), dp(4) + sbHeight, dp(8), dp(4)); // 紧凑化：原 dp(10)/dp(8)
         body.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1166,20 +1168,29 @@ public class FileManagerModule extends HyVqModule {
         // （MainActivity 那边只设了 TRANSPARENT 作为初值，真正值在这里覆盖）
         applyStatusBarAlpha();
 
-        // 状态栏 inset 修正：createMainView 阶段 DecorView 还没 attach，
-        // getRootWindowInsets() 拿不到，只能退回 ColorOS 上偏小的资源值 24dp。
-        // attach 之后再算一次，把真实高度（约 47dp）补上。
+        // 系统栏（状态栏 / 底部导航栏）inset：MainActivity 调了
+        // setDecorFitsSystemWindows(false)，系统不再替内容让位，必须自己把
+        // systemBars 的边距加到 body 上。
+        //   · createMainView 阶段 DecorView 还没 attach，只能先用资源值兜底
+        //     （ColorOS 上偏小：24dp vs 实际 47dp）；
+        //   · 挂 WindowInsets 监听：attach 后系统在首次布局前就会派发真实值，
+        //     之后切三键导航 / 隐藏导航栏 / 横屏（导航栏挪到侧边）也会再回调。
         bodyRef = body;
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(body, (v, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars());
+            applySystemBarInsets(bars.top, bars.bottom, bars.left, bars.right);
+            return insets;   // 原样返回：不消费，子 View 仍能拿到系统 insets
+        });
+        // 兜底：个别 ROM 的 insets 在 attach 的下一帧才稳定，再读一次根窗口
         body.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {
-                // 立即一次
-                applyStatusBarInset();
-                // 再补一次：部分 ROM 的 insets 在 attach 的下一帧才稳定
-                v.post(FileManagerModule.this::applyStatusBarInset);
+                applySystemBarInsetsFromWindow();
+                v.post(FileManagerModule.this::applySystemBarInsetsFromWindow);
             }
             @Override public void onViewDetachedFromWindow(View v) { }
         });
-        if (body.isAttachedToWindow()) applyStatusBarInset();
+        if (body.isAttachedToWindow()) applySystemBarInsetsFromWindow();
 
         // 启动时清理过期回收站文件（对比记录时间）。
         //
@@ -1257,7 +1268,7 @@ public class FileManagerModule extends HyVqModule {
 
     /** 模块根容器（FrameLayout：body + 侧边栏叠加层） */
     private FrameLayout rootContainer;
-    /** body 的引用：attach 后要重算状态栏 inset（见 applyStatusBarInset） */
+    /** body 的引用：attach 后要重算系统栏 inset（见 applySystemBarInsets） */
     private LinearLayout bodyRef;
     /** 侧边栏叠加层（GONE 初始，点击三条杠后显示） */
     private FrameLayout navOverlay;
@@ -1271,7 +1282,9 @@ public class FileManagerModule extends HyVqModule {
     private void buildNavOverlay() {
         navOverlay = new FrameLayout(ctx);
         // 与 body 同样的状态栏 inset：侧边栏是 rootContainer 的兄弟，
-        // 不单独加会被状态栏盖住顶部（前几轮「侧边栏冲到状态栏上」就是这么来的）
+        // 不单独加会被状态栏盖住顶部（前几轮「侧边栏冲到状态栏上」就是这么来的）。
+        // 首帧先用资源值兜底，真实值由 applySystemBarInsets 在 insets 到达后修正
+        // （含底部导航栏，否则侧边栏底部「设置」入口会被系统导航栏盖住）。
         navOverlay.setPadding(0, statusBarHeight(), 0, 0);
         navOverlay.setVisibility(View.GONE);
         // ⭐ 防点击穿透：侧边栏展开时它必须是**唯一的触摸目标**，
@@ -19041,7 +19054,7 @@ public class FileManagerModule extends HyVqModule {
      * 而 insets 又不总能从非 attach 状态的 View 取到。</p>
      */
     // 资源值只是没有 insets 时的近似（ColorOS 上偏小）；真实高度由
-    // applyStatusBarInset() 在 attach 后修正，这里保留回退是刻意的
+    // WindowInsets 监听 / applySystemBarInsetsFromWindow() 在 attach 后修正，这里保留回退是刻意的
     @android.annotation.SuppressLint({"InternalInsetResource", "DiscouragedApi"})
     private int statusBarHeight() {
         // ① 首选 WindowInsets（最准，含刘海/挖孔的真实高度）
@@ -19064,7 +19077,7 @@ public class FileManagerModule extends HyVqModule {
         // ② 回退资源值。⚠️ 这个值在 ColorOS / 挖孔屏上经常偏小
         //    （Android 框架默认 24dp，而实际状态栏可能是 47dp），
         //    所以它不是「正确答案」，只是「没有 insets 时的最接近猜测」。
-        //    真正的高度会在 onAttachedToWindow 后由 applyStatusBarInset() 修正。
+        //    真正的高度会在 onAttachedToWindow 后由 applySystemBarInsetsFromWindow() 修正。
         try {
             int id = ctx.getResources().getIdentifier(
                     "status_bar_height", "dimen", "android");
@@ -19083,28 +19096,73 @@ public class FileManagerModule extends HyVqModule {
     }
 
     /**
-     * 重算并应用状态栏 inset（body + navOverlay）。
+     * 把系统栏（状态栏 / 底部导航栏 / 横屏侧边导航栏）的边距套到 body 与侧边栏上。
      *
-     * <p><b>为什么需要二次调用</b>：{@link #createMainView} 里取
-     * {@link #statusBarHeight()} 时，DecorView 往往还没 attach 到窗口，
-     * {@code getRootWindowInsets()} 返回 null → 回退到资源值。
-     * ColorOS 的 {@code status_bar_height} 是框架默认的 24dp，
-     * 而实际状态栏约 47dp —— 差这 23dp 就是「顶栏与状态栏有一点重叠」。</p>
+     * <p><b>为什么必须自己加</b>：{@code MainActivity} 调了
+     * {@code setDecorFitsSystemWindows(false)}（内容延伸到状态栏、导航栏后面），
+     * 系统就不再替内容让位。此前只在 body 顶部加过状态栏高度，底部与左右
+     * 一点没加 —— 于是「屏幕下方有固定导航栏（三键或手势条）」时，设置页
+     * 底部最后几项、底部功能栏都会被系统导航栏盖住（issue #7）。</p>
      *
-     * <p>所以在 body attach 到窗口后再调一次，此时 insets 一定可用。</p>
+     * <p>基准内边距与 createMainView 一致：左右 dp(8)、上 dp(4)、下 dp(4)。
+     * 幂等：值没变不重复 setPadding（insets 多次分派时不反复 requestLayout）。</p>
      */
-    private void applyStatusBarInset() {
+    private void applySystemBarInsets(int top, int bottom, int left, int right) {
         try {
-            if (bodyRef == null || !bodyRef.isAttachedToWindow()) return;
-            int sb = statusBarHeight();
-            int baseTop = dp(4);
-            if (bodyRef.getPaddingTop() != baseTop + sb) {
-                bodyRef.setPadding(bodyRef.getPaddingLeft(), baseTop + sb,
-                        bodyRef.getPaddingRight(), bodyRef.getPaddingBottom());
-                android.util.Log.i("HYInset", "body paddingTop -> " + (baseTop + sb));
+            // body 基础内边距：左右 dp(8)、上 dp(4)、下 dp(4)，与 createMainView 一致
+            if (bodyRef != null) {
+                int[] want = com.aliya.hyfilemgr.ui.InsetPad.add(
+                        dp(8), dp(4), dp(8), dp(4), top, bottom, left, right);
+                if (com.aliya.hyfilemgr.ui.InsetPad.differs(
+                        bodyRef.getPaddingLeft(), bodyRef.getPaddingTop(),
+                        bodyRef.getPaddingRight(), bodyRef.getPaddingBottom(), want)) {
+                    bodyRef.setPadding(want[0], want[1], want[2], want[3]);
+                    android.util.Log.i("HYInset", "body padding = "
+                            + want[0] + "," + want[1] + "," + want[2] + "," + want[3]);
+                }
+            }
+            // 侧边栏：navOverlay 是 rootContainer 的兄弟（不经过 body），
+            // 它本身只让出顶部状态栏（遮罩必须铺满整屏，否则底部会点击穿透）；
+            // 真正要避让导航栏的是面板内边距——否则侧边栏底部「设置」入口
+            // 和最后几行会被系统导航栏盖住。
+            if (navOverlay != null) {
+                int nt = Math.max(0, top);
+                if (navOverlay.getPaddingTop() != nt) {
+                    navOverlay.setPadding(0, nt, 0, 0);
+                }
+            }
+            if (navPanel != null) {
+                int pad = dp(14);
+                int[] nw = com.aliya.hyfilemgr.ui.InsetPad.add(
+                        pad, pad, pad, pad, 0, bottom, left, right);
+                if (com.aliya.hyfilemgr.ui.InsetPad.differs(
+                        navPanel.getPaddingLeft(), navPanel.getPaddingTop(),
+                        navPanel.getPaddingRight(), navPanel.getPaddingBottom(), nw)) {
+                    navPanel.setPadding(nw[0], nw[1], nw[2], nw[3]);
+                }
             }
         } catch (Throwable t) {
-            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("applyStatusBarInset", t);
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("applySystemBarInsets", t);
+        }
+    }
+
+    /**
+     * 读根窗口当前 insets 后套用 {@link #applySystemBarInsets}（attach 兜底用）。
+     *
+     * <p>正常路径是 {@code createMainView} 里挂的 WindowInsets 监听；这里只给
+     * 个别 ROM（insets 晚一帧才稳定）兜底，两边幂等。</p>
+     */
+    private void applySystemBarInsetsFromWindow() {
+        try {
+            if (bodyRef == null || !bodyRef.isAttachedToWindow()) return;
+            androidx.core.view.WindowInsetsCompat ins =
+                    androidx.core.view.ViewCompat.getRootWindowInsets(bodyRef);
+            if (ins == null) return;
+            androidx.core.graphics.Insets bars = ins.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars());
+            applySystemBarInsets(bars.top, bars.bottom, bars.left, bars.right);
+        } catch (Throwable t) {
+            com.aliya.hyfilemgr.diag.FsDiag.swallowQuiet("applySystemBarInsetsFromWindow", t);
         }
     }
 

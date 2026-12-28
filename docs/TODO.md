@@ -14,6 +14,9 @@
 
 ## 二、功能与观感
 
+- [x] **issue #7 底部固定导航栏遮挡**（2026-12-28 未发布）——`body` 挂 WindowInsets
+      `systemBars()` 监听（上/下/左/右四边），侧边栏面板同步；新增 `ui/InsetPad` + 6 单测。
+      修复已在 DEVLOG 记录，等发版指令
 - [ ] **目录切换过渡**（容器级动画，**不用 ItemAnimator**）
       自定义 ItemAnimator 在「DiffUtil 整表替换」时稳定触发
       `Called attach on a child which is not detached` 崩溃（两次实测），
