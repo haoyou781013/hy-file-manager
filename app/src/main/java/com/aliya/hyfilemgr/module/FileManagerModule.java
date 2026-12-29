@@ -572,14 +572,16 @@ public class FileManagerModule extends HyVqModule {
      * <p>为什么同向而不是「新页盖旧页」：入场内容恒在上层（后 add 的在上），
      * 若做成相向运动，返回方向会把该露出的页压在下面。同向平移不依赖 z 序。</p>
      */
-    private static final int ANIM_MODE_SWITCH = 360;
-    /** 横移幅度占容器宽的比例。整屏位移在大屏上像「甩」页，四分之一足够表达方向 */
+    private static final int ANIM_MODE_SWITCH = com.aliya.hyfilemgr.ui.Motion.DURATION_MEDIUM_1;
+    /** 退场页横移幅度占容器宽的比例（小） */
     private static final float ANIM_MODE_SLIDE_FRACTION = 0.04f;
+    /** 入场页横移幅度占容器宽的比例（大）——两层位移差形成视差，看出「谁在前」 */
+    private static final float ANIM_MODE_SLIDE_IN_FRACTION = 0.09f;
     /** 退场淡出时长（比入场快，让旧页尽快让位） */
-    private static final int ANIM_MODE_FADE_OUT = 120;
-    /** 入场淡入时长与延迟 */
-    private static final int ANIM_MODE_FADE_IN = 240;
-    private static final int ANIM_MODE_FADE_IN_DELAY = 40;
+    private static final int ANIM_MODE_FADE_OUT = com.aliya.hyfilemgr.ui.Motion.DURATION_SHORT_4;
+    /** 入场淡入时长（M3 short4）与延迟：让退场先行一小步，形成父子层次 */
+    private static final int ANIM_MODE_FADE_IN = com.aliya.hyfilemgr.ui.Motion.DURATION_MEDIUM_1;
+    private static final int ANIM_MODE_FADE_IN_DELAY = 20;
     /**
      * 底部功能栏高度。
      *
@@ -3415,6 +3417,10 @@ public class FileManagerModule extends HyVqModule {
         // 方向：新路径比上次深 = 进入（新行从右滑入），变浅 = 返回（从左滑入）。
         final boolean forward = p.lastAnimPath == null
                 || pathDepth(p.path) >= pathDepth(p.lastAnimPath);
+        // 换目录时给整个列表做一次容器级位移（不是 ItemAnimator —— 见上面注释），
+        // 方向跟路径深度变化一致；同一目录内刷新（排序/删除）不动。
+        final boolean dirSwap = dirChanged && p.lastAnimPath != null;
+        if (dirSwap) animateListSwap(p, forward);
         p.adapter.setData(p.entries);
         if (p.pendingScrollRestore != null) {
             // 从压缩包退出：回到进入时的滚动位置（与路径成对记录，见 zipReturnScroll）
@@ -3444,6 +3450,12 @@ public class FileManagerModule extends HyVqModule {
         if (p == active && pathText != null) {
             pathText.setText(displayPath(p.path));
             updateBottomNav();
+            // 面包屑跟着列表一起动：同一个方向、同一时长，且幅度更大（
+            // 路径栏层级高于列表，拉长位移形成前后层次）。
+            // 只动文字本身，不动 crumb 容器（它的背景有 ripple，改容器会丢反馈）。
+            if (dirSwap) {
+                animateBreadcrumb(forward, p);
+            }
         }
         updateClipBar();
     }
@@ -3493,6 +3505,61 @@ public class FileManagerModule extends HyVqModule {
      * ① {@code scrollToPosition(0)} 重置 LayoutManager 的锛点；
      * ② {@code post()} 到下一帧再确一次（布局完成后可能被锛点拉回）。</p>
      */
+    /**
+     * 面包屑路径随目录切换同步滑动（与列表同向、同时长，幅度更大）。
+     *
+     * <p>“页面联动”的关键：路径栏和内容是同一层浮面的两个部分。
+     * 只有内容在动、路径文字硬切 → 观感是“内容换了、标题僵在那里”。
+     * 两者同向同节奏，才读得出“往更深处走 / 往回退”。</p>
+     */
+    private void animateBreadcrumb(boolean forward, Pane p) {
+        if (pathText == null) return;
+        if (animScale <= 0f) return;
+        pathText.animate().cancel();
+        final int w = pathText.getWidth();
+        final float dist = (w > 0 ? w : ctx.getResources().getDisplayMetrics().widthPixels)
+                * 0.12f;
+        pathText.setTranslationX(forward ? dist : -dist);
+        pathText.setAlpha(0f);
+        pathText.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_MEDIUM_1)
+                .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedDecelerate())
+                .start();
+    }
+
+    /**
+     * 目录切换的容器级位移：整个 RecyclerView 沿 X 轴从侧边滑入 + 淡出后淡入。
+     *
+     * <p><b>为什么是容器级而不是 ItemAnimator</b>：自定义 ItemAnimator 在
+     * DiffUtil 整表替换时稳定触发 {@code Called attach on a child which is not
+     * detached} 崩溃（两次实测）。只动 RecyclerView 自己的 translationX/alpha
+     * 不会碰 item 状态机，安全。
+     *
+     * <p><b>不缩放</b>：缩放回到 1 会让 RecyclerView 重新栅格化，观感是
+     * 「结束才刷新」（闪烁）。</p>
+     *
+     * @param forward true = 进入子目录（新内容从右滑近），false = 返回上级
+     */
+    private void animateListSwap(final Pane p, boolean forward) {
+        if (p == null || p.list == null) return;
+        if (animScale <= 0f) return;
+        final RecyclerView rv = p.list;
+        rv.animate().cancel();
+        final int w = rv.getWidth();
+        final float dist = (w > 0 ? w : ctx.getResources().getDisplayMetrics().widthPixels)
+                * 0.06f;
+        rv.setTranslationX(forward ? dist : -dist);
+        rv.setAlpha(0f);
+        rv.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_MEDIUM_1)
+                .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedDecelerate())
+                .start();
+    }
+
     private void resetListToTop(final Pane p) {
         if (p == null || p.list == null) return;
         try {
@@ -3968,8 +4035,8 @@ public class FileManagerModule extends HyVqModule {
                     opBarRef.animate()
                             .translationY(0f)
                             .alpha(1f)
-                            .setDuration(220)
-                            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                            .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_MEDIUM_1)
+                            .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedDecelerate())
                             .start();
                     return true;
                 }
@@ -4036,8 +4103,9 @@ public class FileManagerModule extends HyVqModule {
             // 随之被顶到上方，形成「先弹上去再向下退场」的跳变。
             // 因此：先播放位移动画（此时布局完全不变），
             // 在动画结束的同一帧里再一次性完成所有布局变更。
-            opBar.animate().translationY(dp(24)).alpha(0f).setDuration(160)
-                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
+            opBar.animate().translationY(dp(24)).alpha(0f)
+                    .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_SHORT_4)
+                    .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedAccelerate())
                     .withEndAction(() -> {
                         opBar.setVisibility(View.GONE);
                         opBar.setTranslationY(0f);
@@ -4089,8 +4157,8 @@ public class FileManagerModule extends HyVqModule {
                 bottomNav.animate()
                         .translationY(0f)
                         .alpha(1f)
-                        .setDuration(240)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                        .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_MEDIUM_1)
+                        .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedDecelerate())
                         .start();
                 return true;   // 不取消这一帧绘制
             }
@@ -4577,8 +4645,14 @@ public class FileManagerModule extends HyVqModule {
         navPanel.setTranslationX(-navPanelWidth - dp(20));
         navScrim.setAlpha(0f);
         navOverlay.setVisibility(View.VISIBLE);
-        navPanel.animate().translationX(0f).setDuration(250).start();
-        navScrim.animate().alpha(1f).setDuration(250).start();
+        navPanel.animate().translationX(0f)
+                .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_MEDIUM_1)
+                .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedDecelerate())
+                .start();
+        navScrim.animate().alpha(1f)
+                .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_MEDIUM_1)
+                .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedDecelerate())
+                .start();
     }
 
     /** 动态重建侧边栏内容：路径+挂载合并为同一列表（根目录/内部存储/SAF授权目录，
@@ -8470,8 +8544,8 @@ public class FileManagerModule extends HyVqModule {
                 newView.animate()
                         .alpha(1f)
                         .setDuration(ANIM_MODE_FADE_IN)
-                        .setInterpolator(new androidx.interpolator.view.animation
-                                .FastOutSlowInInterpolator())
+                        .setInterpolator(com.aliya.hyfilemgr.ui.Motion
+                                .emphasizedDecelerate())
                         .start();
             } else {
                 newView.setAlpha(1f);
@@ -8482,34 +8556,39 @@ public class FileManagerModule extends HyVqModule {
 
         int w = settingsEmbedContent.getWidth();
         if (w <= 0) w = ctx.getResources().getDisplayMetrics().widthPixels;
-        final float dist = w * ANIM_MODE_SLIDE_FRACTION;
-        final androidx.interpolator.view.animation.FastOutSlowInInterpolator curve =
-                new androidx.interpolator.view.animation.FastOutSlowInInterpolator();
+        final float outDist = w * ANIM_MODE_SLIDE_FRACTION;
+        final float inDist = w * ANIM_MODE_SLIDE_IN_FRACTION;
+        // 与整页转场同规格：退场 emphasizedAccelerate / 入场 emphasizedDecelerate
+        final android.view.animation.Interpolator inCurve =
+                com.aliya.hyfilemgr.ui.Motion.emphasizedDecelerate();
+        final android.view.animation.Interpolator outCurve =
+                com.aliya.hyfilemgr.ui.Motion.emphasizedAccelerate();
 
         // 新页叠在上面（FrameLayout 后加的在上）
         newView.setAlpha(0f);
-        newView.setTranslationX(forward ? dist : -dist);
+        newView.setTranslationX(forward ? inDist : -inDist);
         settingsEmbedContent.addView(newView, lp);
 
         java.util.List<android.animation.Animator> anims = new java.util.ArrayList<>(4);
 
-        // 退场：同向滑走 + 快速淡出。起点取当前值：上一轮转场可能被 cancel
+        // 退场：同向滑走（幅度小）+ 快速淡出。起点取当前值：上一轮转场可能被 cancel
         // 在半透明/半位移状态，硬写 0f/1f 会先跳一帧再退场。
         android.animation.ObjectAnimator ox = android.animation.ObjectAnimator.ofFloat(
-                outView, "translationX", outView.getTranslationX(), forward ? -dist : dist);
+                outView, "translationX", outView.getTranslationX(),
+                forward ? -outDist : outDist);
         ox.setDuration(ANIM_MODE_SWITCH);
-        ox.setInterpolator(curve);
+        ox.setInterpolator(outCurve);
         android.animation.ObjectAnimator oa = android.animation.ObjectAnimator.ofFloat(
                 outView, "alpha", outView.getAlpha(), 0f);
         oa.setDuration(ANIM_MODE_FADE_OUT);
         anims.add(ox);
         anims.add(oa);
 
-        // 入场：从反方向滑入 + 延迟淡入
+        // 入场：从反方向滑入（幅度大 → 视差）+ 延迟淡入
         android.animation.ObjectAnimator ix = android.animation.ObjectAnimator.ofFloat(
                 newView, "translationX", newView.getTranslationX(), 0f);
         ix.setDuration(ANIM_MODE_SWITCH);
-        ix.setInterpolator(curve);
+        ix.setInterpolator(inCurve);
         android.animation.ObjectAnimator ia = android.animation.ObjectAnimator.ofFloat(
                 newView, "alpha", 0f, 1f);
         ia.setDuration(ANIM_MODE_FADE_IN);
@@ -9084,18 +9163,23 @@ public class FileManagerModule extends HyVqModule {
 
         int w = contentWrapRef != null ? contentWrapRef.getWidth() : 0;
         if (w <= 0) w = ctx.getResources().getDisplayMetrics().widthPixels;
-        final float dist = w * ANIM_MODE_SLIDE_FRACTION;
-        final androidx.interpolator.view.animation.FastOutSlowInInterpolator curve =
-                new androidx.interpolator.view.animation.FastOutSlowInInterpolator();
+        final float outDist = w * ANIM_MODE_SLIDE_FRACTION;
+        final float inDist = w * ANIM_MODE_SLIDE_IN_FRACTION;
+        // M3 emphasizedDecelerate（入场）/ emphasizedAccelerate（退场），
+        // 不再用 Legacy standard：后者两头都不够收，观感“硬”。
+        final android.view.animation.Interpolator inCurve =
+                com.aliya.hyfilemgr.ui.Motion.emphasizedDecelerate();
+        final android.view.animation.Interpolator outCurve =
+                com.aliya.hyfilemgr.ui.Motion.emphasizedAccelerate();
 
         java.util.List<android.animation.Animator> anims = new java.util.ArrayList<>(4);
 
-        // 退场：同向滑走 + 快速淡出
+        // 退场：同向滑走（幅度小）+ 快淡出
         if (outView != null) {
             android.animation.ObjectAnimator ox = android.animation.ObjectAnimator.ofFloat(
-                    outView, "translationX", 0f, forward ? -dist : dist);
+                    outView, "translationX", 0f, forward ? -outDist : outDist);
             ox.setDuration(ANIM_MODE_SWITCH);
-            ox.setInterpolator(curve);
+            ox.setInterpolator(outCurve);
             android.animation.ObjectAnimator oa = android.animation.ObjectAnimator.ofFloat(
                     outView, "alpha", 1f, 0f);
             oa.setDuration(ANIM_MODE_FADE_OUT);
@@ -9103,16 +9187,16 @@ public class FileManagerModule extends HyVqModule {
             anims.add(oa);
         }
 
-        // 入场：从反方向滑入 + 延迟淡入
+        // 入场：从反方向滑入（幅度大 → 与退场形成视差）+ 延迟淡入
         if (inView != null) {
             inView.animate().cancel();   // 清掉可能残留的 ViewPropertyAnimator
             inView.setVisibility(View.VISIBLE);
             inView.setAlpha(0f);
-            inView.setTranslationX(forward ? dist : -dist);
+            inView.setTranslationX(forward ? inDist : -inDist);
             android.animation.ObjectAnimator ix = android.animation.ObjectAnimator.ofFloat(
                     inView, "translationX", inView.getTranslationX(), 0f);
             ix.setDuration(ANIM_MODE_SWITCH);
-            ix.setInterpolator(curve);
+            ix.setInterpolator(inCurve);
             android.animation.ObjectAnimator ia = android.animation.ObjectAnimator.ofFloat(
                     inView, "alpha", 0f, 1f);
             ia.setDuration(ANIM_MODE_FADE_IN);
@@ -11797,8 +11881,13 @@ public class FileManagerModule extends HyVqModule {
 
     private void closeNavSidebar() {
         if (navOverlay == null || navPanel == null) return;
-        navPanel.animate().translationX(-navPanelWidth - dp(20)).setDuration(200).start();
-        navScrim.animate().alpha(0f).setDuration(200)
+        navPanel.animate().translationX(-navPanelWidth - dp(20))
+                .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_SHORT_4)
+                .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedAccelerate())
+                .start();
+        navScrim.animate().alpha(0f)
+                .setDuration(com.aliya.hyfilemgr.ui.Motion.DURATION_SHORT_4)
+                .setInterpolator(com.aliya.hyfilemgr.ui.Motion.emphasizedAccelerate())
                 .withEndAction(() -> {
                     navOverlay.setVisibility(View.GONE);
                     navPanel.setTranslationX(0f); // 复位，下次打开动画正常

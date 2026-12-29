@@ -61,4 +61,33 @@
   `isGuarded` 边界、多用户卷号保留、零宽不泄漏到 UI 路径等纯函数行为。
 - **未验证事项**（等换回原厂内核再真机确认）：列目录/读写/删除全链路可用。
 
+## 过渡动画重做（Material 3 motion token + 页面联动）
+
+- **改了什么**
+  - `ui/Motion` 新增 M3 时长/曲线 token（取值对齐 AndroidX `MotionTokens.kt`）：
+    `DURATION_SHORT_1..4`(50/100/150/200)、`DURATION_MEDIUM_1..4`(250/300/350/400)，
+    四条曲线 `emphasized()`(0.2,0,0,1)、`emphasizedDecelerate()`(0.05,0.7,0.1,1)、
+    `emphasizedAccelerate()`(0.3,0,0.8,0.15)、`legacyStandard()`(0.4,0,0.2,1)。
+  - **页面转场（整页 + 设置子页）统一到 M3**：
+    时长 360ms → **250ms**（DURATION_MEDIUM_1）；退场 200ms、入场淡入 250ms（delay 20ms）；
+    曲线从 `FastOutSlowInInterpolator`（Legacy standard）换成
+    **退场 emphasizedAccelerate / 入场 emphasizedDecelerate**；
+    位移改**视差**：退场 4% 宽、**入场 9% 宽**（原来两边都 4%），
+    两页速度差形成“旧页被推走、新页跟进”的层次，而不是“旧页没了、新页才出现”。
+  - **目录切换有了方向 + 联动**：原来 `forward`（进入/返回方向）算完**根本没用**。
+    现在传给 `animateListSwap()`：RecyclerView 容器级 ×6% 宽位移 + 淡入（**不用
+    ItemAnimator**，避开之前实测的 ChildHelper 崩溃；**不缩放**，避开重栅格化闪烁）；
+    同时新增 `animateBreadcrumb()`：路径文字同向位移 ×12%、同时长 250ms，
+    与列表形成前后层次（“页面联动性”）。
+  - **侧边栏 / 多选栏 / 底部导航 / FAB** 进出场也改 M3 token：
+    侧边栏开 250ms emphasizedDecelerate、关 200ms emphasizedAccelerate；
+    opBar 开 250ms / 关 200ms；bottomNav 进 250ms；全部去掉默认 `DecelerateInterpolator`。
+- **为什么**：网络调研（AndroidX MotionTokens 源码）后对照实测：旧实现全部用 Legacy
+  standard 曲线、时长五花八门（360/240/220/160/140…），且退/入场幅度相同，
+  观感“硬、黏、没方向”。
+- **影响面**：只改动画参数与转场方式，不改业务逻辑。单测 258 全过，
+  `assembleRelease` 通过。
+- **保留未动**：按压回弹的 OvershootInterpolator（是弹性反馈，不是过渡）；
+  列表项 stagger（已符合官方约束：12ms 间隔、150ms 上限）。
+
 （当前无未发布改动。）
